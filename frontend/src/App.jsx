@@ -6,7 +6,6 @@ import {
   MapPin,
   Info,
   UserRound,
-  Search,
   ArrowRight,
   ArrowLeft,
   Globe,
@@ -33,7 +32,7 @@ import AdminCatalog from "./components/AdminCatalog";
 import CapsuleLoader from "./components/CapsuleLoader";
 import MedicineSearchBar from "./components/MedicineSearchBar";
 import { useSearchParams } from "./hooks/useSearchParams";
-import { translations } from "./i18n/translations";
+import { useLanguage } from "./context/LanguageContext";
 import { speakMedicineExplanation, stopSpeaking } from "./utils/speechHelper";
 import { saveOfflineComparison, getOfflineComparison } from "./utils/offlineStorage";
 
@@ -43,7 +42,7 @@ const popular = [
   "Crocin",
   "Amlodipine",
   "Metformin",
-  "Atorvastatin",
+  "Atorvastatin"
 ];
 
 function Brand({ subtitle }) {
@@ -55,7 +54,7 @@ function Brand({ subtitle }) {
 
       <span className="brand-copy">
         <strong>JanSync Aushadh</strong>
-        <small>{subtitle || "Affordable Medicines. Healthier Lives."}</small>
+        <small>{subtitle}</small>
       </span>
     </span>
   );
@@ -71,6 +70,7 @@ function Tile({ children, tone = "green" }) {
 
 export default function App() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { language, setLanguage, t, supportedLanguages, format } = useLanguage();
 
   const [view, setView] = useState(() => {
     if (typeof window !== "undefined") {
@@ -86,13 +86,14 @@ export default function App() {
 
   const [query, setQuery] = useState(() => searchParams.get("q") || "");
   const [loading, setLoading] = useState(false);
-  const [hasSearched, setHasSearched] = useState(() => Boolean(searchParams.get("q") && searchParams.get("q").trim().length >= 2));
-  const [error, setError] = useState("");
+  const [hasSearched, setHasSearched] = useState(() =>
+    Boolean(searchParams.get("q") && searchParams.get("q").trim().length >= 2)
+  );
+  const [errorState, setErrorState] = useState({ key: "", raw: "" });
   const [data, setData] = useState(null);
   const [comparisonData, setComparisonData] = useState(null);
   const [picked, setPicked] = useState(null);
 
-  const [language, setLanguage] = useState("English");
   const [languageOpen, setLanguageOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scannedPrescriptionItems, setScannedPrescriptionItems] = useState([]);
@@ -109,8 +110,35 @@ export default function App() {
 
   // Keep a reference to the active search AbortController
   const activeSearchControllerRef = useRef(null);
+  const languageWrapRef = useRef(null);
 
-  const t = translations[language] || translations["English"];
+  const error = errorState.key ? t[errorState.key] : errorState.raw;
+
+  // Close language dropdown on click-outside or Escape key
+  useEffect(() => {
+    if (!languageOpen) return;
+
+    function handlePointerDown(e) {
+      if (languageWrapRef.current && !languageWrapRef.current.contains(e.target)) {
+        setLanguageOpen(false);
+      }
+    }
+
+    function handleKeyDown(e) {
+      if (e.key === "Escape") {
+        setLanguageOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [languageOpen]);
 
   // Sync the Medicines page via searchParams (?q=) inside a useEffect
   useEffect(() => {
@@ -138,7 +166,7 @@ export default function App() {
       setLoading(false);
       setQuery("");
       setData(null);
-      setError("");
+      setErrorState({ key: "", raw: "" });
       setHasSearched(false);
       setActiveDirectoryTab("generic");
     }
@@ -171,12 +199,26 @@ export default function App() {
     }
     setView(next);
     setMenuOpen(false);
-    setError("");
+    setLanguageOpen(false);
+    setErrorState({ key: "", raw: "" });
+  }
+
+  function handleNavAbout() {
+    setMenuOpen(false);
+    setLanguageOpen(false);
+    if (view !== "home") {
+      go("home");
+      setTimeout(() => {
+        document.getElementById("about")?.scrollIntoView({ behavior: "smooth" });
+      }, 60);
+    } else {
+      document.getElementById("about")?.scrollIntoView({ behavior: "smooth" });
+    }
   }
 
   async function executeSearch(name, controller) {
     setLoading(true);
-    setError("");
+    setErrorState({ key: "", raw: "" });
     setHasSearched(true);
     setActiveDirectoryTab("generic");
 
@@ -189,9 +231,7 @@ export default function App() {
       const json = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          json.message || "Medicine search failed."
-        );
+        throw new Error(json.message || "__SEARCH_FAILED__");
       }
 
       if (!controller.signal.aborted) {
@@ -200,9 +240,13 @@ export default function App() {
     } catch (err) {
       if (err.name !== "AbortError") {
         console.error("Medicine search error:", err);
-        setError(
-          err.message || "Could not connect to the backend."
-        );
+        if (err.message === "__SEARCH_FAILED__") {
+          setErrorState({ key: "errSearchFailed", raw: "" });
+        } else {
+          setErrorState(
+            err.message ? { key: "", raw: err.message } : { key: "errBackendConnect", raw: "" }
+          );
+        }
       }
     } finally {
       // If this controller is still the active search (not superseded by a newer query)
@@ -238,7 +282,7 @@ export default function App() {
     setQuery("");
     setData(null);
     setHasSearched(false);
-    setError("");
+    setErrorState({ key: "", raw: "" });
     setActiveDirectoryTab("generic");
     setSearchParams({}, { replace: true });
     go("search");
@@ -253,7 +297,7 @@ export default function App() {
     setQuery("");
     setData(null);
     setHasSearched(false);
-    setError("");
+    setErrorState({ key: "", raw: "" });
     setActiveDirectoryTab("generic");
     setSearchParams({}, { replace: true });
   }
@@ -261,7 +305,7 @@ export default function App() {
   async function searchMedicine(term = query) {
     const name = term.trim();
     if (!name || name.length < 2) {
-      setError("Enter at least 2 characters to search.");
+      setErrorState({ key: "errMinSearchChars", raw: "" });
       return;
     }
     navigateSearch(name);
@@ -269,31 +313,27 @@ export default function App() {
 
   async function openAlternatives(brandName) {
     if (!brandName) {
-      setError("The selected medicine has no brand name.");
+      setErrorState({ key: "errNoBrandName", raw: "" });
       return;
     }
 
     setLoading(true);
-    setError("");
+    setErrorState({ key: "", raw: "" });
     setComparisonData(null);
 
     try {
       const response = await fetch(
-        `${API}/api/medicines/alternatives/${encodeURIComponent(
-          brandName
-        )}`
+        `${API}/api/medicines/alternatives/${encodeURIComponent(brandName)}`
       );
 
       const json = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          json.message || "Unable to find potential alternatives."
-        );
+        throw new Error(json.message || "__UNABLE_ALTERNATIVES__");
       }
 
       if (!json.brandedMedicine) {
-        throw new Error("Branded medicine not found in the database.");
+        throw new Error("__BRANDED_NOT_FOUND__");
       }
 
       // Save comparison to IndexedDB for offline resilience
@@ -313,9 +353,13 @@ export default function App() {
         });
         setPicked(null);
         setView("comparison");
+      } else if (err.message === "__UNABLE_ALTERNATIVES__") {
+        setErrorState({ key: "errUnableAlternatives", raw: "" });
+      } else if (err.message === "__BRANDED_NOT_FOUND__") {
+        setErrorState({ key: "errBrandedNotFound", raw: "" });
       } else {
-        setError(
-          err.message || "Could not retrieve medicine alternatives."
+        setErrorState(
+          err.message ? { key: "", raw: err.message } : { key: "errRetrieveAlternatives", raw: "" }
         );
       }
     } finally {
@@ -328,10 +372,11 @@ export default function App() {
     alternatives[0]?.medicine ||
     null;
 
+  // Keep pharmaceutical composition in original Latin/English notation
   const composition = (medicine) =>
     (medicine?.composition || [])
       .map((item) => `${item.saltName} ${item.strength}`)
-      .join(", ") || "Not available";
+      .join(", ") || t.notAvailable;
 
   return (
     <div className="app-shell">
@@ -339,9 +384,10 @@ export default function App() {
       <header className="site-header">
         <div className="header-inner">
           <button
+            type="button"
             className="brand-button"
             onClick={() => go("home")}
-            aria-label="Home"
+            aria-label={t.ariaLabelHome}
           >
             <Brand subtitle={t.brandSubtitle} />
           </button>
@@ -352,6 +398,7 @@ export default function App() {
             }`}
           >
             <button
+              type="button"
               className={
                 ["search", "comparison"].includes(view)
                   ? "nav-link active"
@@ -364,6 +411,7 @@ export default function App() {
             </button>
 
             <button
+              type="button"
               className={
                 view === "prescription"
                   ? "nav-link active"
@@ -376,6 +424,7 @@ export default function App() {
             </button>
 
             <button
+              type="button"
               className={
                 view === "kendras"
                   ? "nav-link active"
@@ -389,6 +438,7 @@ export default function App() {
 
             {currentUser?.role === "ADMIN" && (
               <button
+                type="button"
                 className={
                   view === "admin"
                     ? "nav-link active"
@@ -402,12 +452,9 @@ export default function App() {
             )}
 
             <button
+              type="button"
               className="nav-link"
-              onClick={() =>
-                document
-                  .getElementById("about")
-                  ?.scrollIntoView({ behavior: "smooth" })
-              }
+              onClick={handleNavAbout}
             >
               <Info size={17} />
               {t.navAbout}
@@ -415,12 +462,14 @@ export default function App() {
           </nav>
 
           <div className="header-actions">
-            <div className="language-wrap">
+            <div className="language-wrap" ref={languageWrapRef}>
               <button
+                type="button"
                 className="language-button"
-                onClick={() =>
-                  setLanguageOpen(!languageOpen)
-                }
+                aria-haspopup="listbox"
+                aria-expanded={languageOpen}
+                aria-label={t.languageSelectorLabel}
+                onClick={() => setLanguageOpen((prev) => !prev)}
               >
                 <Globe size={16} />
                 <span>{language}</span>
@@ -428,15 +477,18 @@ export default function App() {
               </button>
 
               {languageOpen && (
-                <div className="language-menu">
-                  {[
-                    "English",
-                    "हिन्दी",
-                    "ಕನ್ನಡ",
-                    "తెలుగు"
-                  ].map((item) => (
+                <div
+                  className="language-menu"
+                  role="listbox"
+                  aria-label={t.languageSelectorLabel}
+                >
+                  {supportedLanguages.map((item) => (
                     <button
+                      type="button"
                       key={item}
+                      role="option"
+                      aria-selected={language === item}
+                      className={language === item ? "active-lang" : ""}
                       onClick={() => {
                         setLanguage(item);
                         setLanguageOpen(false);
@@ -455,7 +507,7 @@ export default function App() {
                   <UserRound size={15} />
                   {currentUser.name.split(" ")[0]}
                   {currentUser.role === "ADMIN" && (
-                    <span className="admin-chip">Admin</span>
+                    <span className="admin-chip">{t.adminChip}</span>
                   )}
                 </span>
                 <button
@@ -483,9 +535,10 @@ export default function App() {
             )}
 
             <button
+              type="button"
               className="mobile-menu-button"
               onClick={() => setMenuOpen(!menuOpen)}
-              aria-label="Toggle menu"
+              aria-label={t.ariaLabelToggleMenu}
             >
               {menuOpen ? <X /> : <Menu />}
             </button>
@@ -500,21 +553,17 @@ export default function App() {
             <div className="hero-copy">
               <div className="eyebrow">
                 <span className="eyebrow-dot" />
-                Affordable medicine information for everyone
+                {t.heroEyebrow}
               </div>
 
               <h1>
-                Same care.
+                {t.heroTitleLine1}
                 <br />
-                <em>More possibilities.</em>
+                <em>{t.heroTitleLine2}</em>
               </h1>
 
               <p className="hero-description">
-                Finding affordable medicines shouldn’t be
-                complicated. Explore branded medicine
-                information, compare potential lower-cost
-                alternatives, and discover Jan Aushadhi
-                Kendras — all in one place.
+                {t.heroDescription}
               </p>
 
               <MedicineSearchBar
@@ -522,13 +571,14 @@ export default function App() {
                 onChange={setQuery}
                 onSearch={(term) => navigateSearch(term)}
                 onClear={handleClearSearch}
-                placeholder="Enter a medicine name (e.g. Crocin, Amlodipine…)"
-                ariaLabel="Medicine name"
+                placeholder={t.searchPlaceholder}
+                ariaLabel={t.searchAriaLabel}
+                submitButtonText={t.searchButton}
                 disabled={loading}
               />
 
               <div className="popular-searches">
-                <span>Popular searches:</span>
+                <span>{t.popularSearches}</span>
 
                 {popular.map((medicine) => (
                   <button
@@ -553,20 +603,20 @@ export default function App() {
 
             <div
               className="hero-visual"
-              aria-label="Medicine products photograph"
+              aria-label={t.heroVisualAria}
             >
               <div
                 className="hero-photo"
                 role="img"
-                aria-label="Medicine bottles, tablets and green leaves"
+                aria-label={t.heroPhotoAria}
               />
 
               <div className="verified-float">
                 <ShieldCheck size={24} />
                 <span>
-                  Medicine information
+                  {t.verifiedFloatLine1}
                   <br />
-                  <strong>review the listed sources</strong>
+                  <strong>{t.verifiedFloatLine2}</strong>
                 </span>
               </div>
             </div>
@@ -574,18 +624,15 @@ export default function App() {
 
           <section
             className="benefit-strip"
-            aria-label="Platform highlights"
+            aria-label={t.benefitStripAria}
           >
             <article className="benefit-item">
               <Tile tone="brown">
                 <Pill size={21} />
               </Tile>
               <div>
-                <strong>Medicine information</strong>
-                <p>
-                  Explore available brand, composition and
-                  strength details.
-                </p>
+                <strong>{t.benefit1Title}</strong>
+                <p>{t.benefit1Desc}</p>
               </div>
             </article>
 
@@ -594,11 +641,8 @@ export default function App() {
                 <span className="rupee-mark">₹</span>
               </Tile>
               <div>
-                <strong>Price transparency</strong>
-                <p>
-                  Compare listed prices when suitable data
-                  is available.
-                </p>
+                <strong>{t.benefit2Title}</strong>
+                <p>{t.benefit2Desc}</p>
               </div>
             </article>
 
@@ -607,10 +651,8 @@ export default function App() {
                 <MapPin size={21} />
               </Tile>
               <div>
-                <strong>Kendra discovery</strong>
-                <p>
-                  Explore Jan Aushadhi store information.
-                </p>
+                <strong>{t.benefit3Title}</strong>
+                <p>{t.benefit3Desc}</p>
               </div>
             </article>
           </section>
@@ -621,21 +663,12 @@ export default function App() {
           >
             <div className="section-heading">
               <span className="section-kicker">
-                WHY JANSYNC AUSHADH?
+                {t.aboutKicker}
               </span>
 
-              <h2>
-                Making medicine information easier to understand.
-              </h2>
+              <h2>{t.aboutTitle}</h2>
 
-              <p>
-                Brand names, generic names, prices and store
-                information can be confusing. JanSync Aushadh
-                brings useful details together so people can
-                explore options and have more informed
-                conversations with a qualified healthcare
-                professional.
-              </p>
+              <p>{t.aboutDescription}</p>
             </div>
 
             <div className="story-grid">
@@ -643,33 +676,24 @@ export default function App() {
                 <span className="story-icon">
                   <Pill size={23} />
                 </span>
-                <h3>Confusing medicine names</h3>
-                <p>
-                  Review available compositions, strengths
-                  and dosage forms in one place.
-                </p>
+                <h3>{t.story1Title}</h3>
+                <p>{t.story1Desc}</p>
               </article>
 
               <article className="story-card">
                 <span className="story-icon">
                   <span className="rupee-mark">₹</span>
                 </span>
-                <h3>Understanding medicine costs</h3>
-                <p>
-                  Compare listed prices and pack sizes to
-                  understand what is being compared.
-                </p>
+                <h3>{t.story2Title}</h3>
+                <p>{t.story2Desc}</p>
               </article>
 
               <article className="story-card">
                 <span className="story-icon">
                   <MapPin size={23} />
                 </span>
-                <h3>Finding affordable sources</h3>
-                <p>
-                  Explore Jan Aushadhi Kendra information
-                  and location details where available.
-                </p>
+                <h3>{t.story3Title}</h3>
+                <p>{t.story3Desc}</p>
               </article>
             </div>
           </section>
@@ -680,82 +704,70 @@ export default function App() {
           >
             <div className="section-heading">
               <span className="section-kicker">
-                EXPLORE THE PLATFORM
+                {t.featuresKicker}
               </span>
-              <h2>Four tools. One simpler experience.</h2>
-              <p>
-                Start with the information you need and
-                explore at your own pace.
-              </p>
+              <h2>{t.featuresTitle}</h2>
+              <p>{t.featuresSubtitle}</p>
             </div>
 
             <div className="feature-grid">
               <button
+                type="button"
                 className="feature-card"
                 onClick={() => go("search")}
               >
                 <Tile tone="brown">
                   <Pill size={24} />
                 </Tile>
-                <h3>Search medicines</h3>
-                <p>
-                  Find brand records and review potential
-                  generic candidates in the available database.
-                </p>
+                <h3>{t.feature1Title}</h3>
+                <p>{t.feature1Desc}</p>
                 <span className="feature-link">
-                  Search medicines <ArrowRight size={16} />
+                  {t.feature1Cta} <ArrowRight size={16} />
                 </span>
               </button>
 
               <button
+                type="button"
                 className="feature-card"
                 onClick={() => go("search")}
               >
                 <Tile tone="brown">
                   <SlidersHorizontal size={24} />
                 </Tile>
-                <h3>Compare medicines</h3>
-                <p>
-                  Review composition, strength, dosage form,
-                  pack size and listed prices side by side.
-                </p>
+                <h3>{t.feature2Title}</h3>
+                <p>{t.feature2Desc}</p>
                 <span className="feature-link">
-                  Explore comparisons <ArrowRight size={16} />
+                  {t.feature2Cta} <ArrowRight size={16} />
                 </span>
               </button>
 
               <button
+                type="button"
                 className="feature-card"
                 onClick={() => go("prescription")}
               >
                 <Tile tone="brown">
                   <FileText size={24} />
                 </Tile>
-                <h3>Prescription assistance</h3>
-                <p>
-                  Upload an image or PDF. This version previews
-                  the file; OCR extraction is not connected yet.
-                </p>
+                <h3>{t.feature3Title}</h3>
+                <p>{t.feature3Desc}</p>
                 <span className="feature-link">
-                  Open prescription tool <ArrowRight size={16} />
+                  {t.feature3Cta} <ArrowRight size={16} />
                 </span>
               </button>
 
               <button
+                type="button"
                 className="feature-card"
                 onClick={() => go("kendras")}
               >
                 <Tile tone="brown">
                   <MapPin size={24} />
                 </Tile>
-                <h3>Find Jan Aushadhi Kendras</h3>
-                <p>
-                  Explore store information. Current locations
-                  are illustrative samples, not verified live
-                  listings.
-                </p>
+                <h3>{t.feature4Title}</h3>
+                <p>{t.feature4Desc}</p>
                 <span className="feature-link">
-                  Explore Kendras <ArrowRight size={16} />
+                  {t.feature4Cta} <ArrowRight size={16} />
                 </span>
               </button>
             </div>
@@ -763,21 +775,16 @@ export default function App() {
 
           <section className="how-section how-section-expanded">
             <div className="how-intro">
-              <span className="section-kicker">HOW IT WORKS</span>
-              <h2>From searching to understanding.</h2>
-              <p>
-                Three simple steps to explore the information
-                available on the platform.
-              </p>
+              <span className="section-kicker">{t.howKicker}</span>
+              <h2>{t.howTitle}</h2>
+              <p>{t.howSubtitle}</p>
             </div>
 
             <div className="how-step">
               <span className="step-number brown-number">1</span>
               <div>
-                <strong>Search</strong>
-                <small>
-                  Enter a medicine name or open a platform tool.
-                </small>
+                <strong>{t.howStep1Title}</strong>
+                <small>{t.howStep1Desc}</small>
               </div>
             </div>
 
@@ -786,11 +793,8 @@ export default function App() {
             <div className="how-step">
               <span className="step-number brown-number">2</span>
               <div>
-                <strong>Review</strong>
-                <small>
-                  Check available product details and source
-                  information.
-                </small>
+                <strong>{t.howStep2Title}</strong>
+                <small>{t.howStep2Desc}</small>
               </div>
             </div>
 
@@ -799,10 +803,8 @@ export default function App() {
             <div className="how-step">
               <span className="step-number brown-number">3</span>
               <div>
-                <strong>Explore options</strong>
-                <small>
-                  Compare details and explore Kendra information.
-                </small>
+                <strong>{t.howStep3Title}</strong>
+                <small>{t.howStep3Desc}</small>
               </div>
             </div>
           </section>
@@ -810,49 +812,34 @@ export default function App() {
           <section className="content-section trust-section">
             <div className="section-heading">
               <span className="section-kicker">
-                TRANSPARENCY MATTERS
+                {t.trustKicker}
               </span>
-              <h2>
-                Information to explore. Decisions to make carefully.
-              </h2>
-              <p>
-                JanSync Aushadh is an informational platform,
-                not a substitute for professional medical advice.
-              </p>
+              <h2>{t.trustTitle}</h2>
+              <p>{t.trustSubtitle}</p>
             </div>
 
             <div className="trust-grid">
               <article>
                 <ShieldCheck size={23} />
                 <div>
-                  <h3>Know the source</h3>
-                  <p>
-                    Source details should be shown with records
-                    wherever available.
-                  </p>
+                  <h3>{t.trust1Title}</h3>
+                  <p>{t.trust1Desc}</p>
                 </div>
               </article>
 
               <article>
                 <CheckCircle2 size={23} />
                 <div>
-                  <h3>Compare like for like</h3>
-                  <p>
-                    Price differences are meaningful only when
-                    strength, pack size and quantity are comparable.
-                  </p>
+                  <h3>{t.trust2Title}</h3>
+                  <p>{t.trust2Desc}</p>
                 </div>
               </article>
 
               <article>
                 <AlertTriangle size={23} />
                 <div>
-                  <h3>Use medicine information responsibly</h3>
-                  <p>
-                    A database match does not prove clinical
-                    equivalence. Ask a qualified healthcare
-                    professional before changing medication.
-                  </p>
+                  <h3>{t.trust3Title}</h3>
+                  <p>{t.trust3Desc}</p>
                 </div>
               </article>
             </div>
@@ -860,97 +847,88 @@ export default function App() {
 
           <section className="cta-section">
             <div>
-              <span className="section-kicker">GET STARTED</span>
-              <h2>Start exploring your medicine options.</h2>
-              <p>
-                Search medicine information, compare available
-                details and explore Jan Aushadhi Kendra information
-                in one place.
-              </p>
+              <span className="section-kicker">{t.ctaKicker}</span>
+              <h2>{t.ctaTitle}</h2>
+              <p>{t.ctaSubtitle}</p>
             </div>
 
             <div className="cta-actions">
               <button
+                type="button"
                 className="primary-button"
                 onClick={() => go("search")}
               >
-                Search medicines <ArrowRight size={17} />
+                {t.ctaPrimaryBtn} <ArrowRight size={17} />
               </button>
 
               <button
+                type="button"
                 className="secondary-button"
                 onClick={() => go("kendras")}
               >
-                Find Kendras
+                {t.ctaSecondaryBtn}
               </button>
             </div>
           </section>
 
           <footer className="site-footer site-footer-expanded">
             <button
+              type="button"
               className="brand-button footer-brand"
               onClick={() => go("home")}
-              aria-label="Back to home"
+              aria-label={t.ariaLabelBackToHome}
             >
-              <Brand />
+              <Brand subtitle={t.brandSubtitle} />
             </button>
 
-            <p>
-              Medicine information for more informed conversations.
-            </p>
+            <p>{t.footerTagline}</p>
 
             <div className="footer-links">
               <button
+                type="button"
                 onClick={() =>
                   document
                     .getElementById("about")
                     ?.scrollIntoView({ behavior: "smooth" })
                 }
               >
-                About
+                {t.footerAbout}
               </button>
 
               <button
+                type="button"
                 onClick={() =>
                   document
                     .getElementById("features")
                     ?.scrollIntoView({ behavior: "smooth" })
                 }
               >
-                Features
+                {t.footerFeatures}
               </button>
 
               <button
-                onClick={() =>
-                  alert(
-                    "Source details should be displayed with medicine records when available."
-                  )
-                }
+                type="button"
+                onClick={() => alert(t.footerDataSourcesAlert)}
               >
-                Data sources
+                {t.footerDataSources}
               </button>
 
               <button
-                onClick={() =>
-                  alert(
-                    "Add your privacy policy before deploying this project."
-                  )
-                }
+                type="button"
+                onClick={() => alert(t.footerPrivacyAlert)}
               >
-                Privacy
+                {t.footerPrivacy}
               </button>
             </div>
 
             <small className="footer-disclaimer">
-              Informational use only. This platform does not
-              recommend starting, stopping or changing prescribed
-              medication.
+              {t.footerDisclaimer}
             </small>
           </footer>
         </main>
       )}
 
-      {/* MEDICINES PAGE — FIXED */}
+      {/* MEDICINES PAGE */}
       {view === "search" && (
         <main className="page-content">
           {scannedPrescriptionItems.length > 0 && (
@@ -961,22 +939,20 @@ export default function App() {
                 onClick={() => go("prescription")}
               >
                 <ArrowLeft size={16} />
-                ← Back to Scanned Prescription ({scannedPrescriptionItems.length} {scannedPrescriptionItems.length === 1 ? "item" : "items"})
+                ← {t.backToPrescriptionLabel} ({scannedPrescriptionItems.length}{" "}
+                {scannedPrescriptionItems.length === 1 ? t.itemSingular : t.itemPlural})
               </button>
               <span className="scanned-prescription-nav-info">
-                Prescription photo preserved • Check all medicines one by one
+                {t.prescriptionPreservedHint}
               </span>
             </div>
           )}
 
           <div className="page-heading-row">
             <div>
-              <span className="eyebrow">MEDICINE DIRECTORY</span>
-              <h1 className="page-title">Find your medicine</h1>
-              <p>
-                Search medicine names and explore the available
-                product information.
-              </p>
+              <span className="eyebrow">{t.directoryEyebrow}</span>
+              <h1 className="page-title">{t.directoryTitle}</h1>
+              <p>{t.directorySubtitle}</p>
             </div>
           </div>
 
@@ -987,8 +963,9 @@ export default function App() {
               navigateSearch(term);
             }}
             onClear={handleClearSearch}
-            placeholder="Enter a medicine name..."
-            ariaLabel="Search medicines"
+            placeholder={t.searchShortPlaceholder}
+            ariaLabel={t.directorySearchAria}
+            submitButtonText={t.searchButton}
             disabled={loading}
           />
 
@@ -1001,22 +978,18 @@ export default function App() {
 
           {loading && (
             <CapsuleLoader
-              label="Searching the medicine database..."
-              sublabel="Matching salts and PMBJP generics"
+              label={t.loaderSearchingLabel}
+              sublabel={t.loaderSearchingSublabel}
             />
           )}
 
           {!hasSearched && !loading && !error && (
             <section className="content-section">
-              <h2>Start your search</h2>
-              <p>
-                Enter a medicine name above to see matching
-                branded and generic medicine records from the
-                available database.
-              </p>
+              <h2>{t.startSearchTitle}</h2>
+              <p>{t.startSearchDesc}</p>
 
               <div className="popular-searches">
-                <span>Try searching:</span>
+                <span>{t.trySearching}</span>
 
                 {popular.map((medicine) => (
                   <button
@@ -1052,21 +1025,21 @@ export default function App() {
                         </div>
 
                         <span className="medicine-result-label">
-                          Branded medicine
+                          {t.brandedBadge}
                         </span>
                       </div>
 
                       <h3>{medicine.brandName}</h3>
 
                       <p className="medicine-manufacturer">
-                        {medicine.manufacturer || "Manufacturer not available"}
+                        {medicine.manufacturer || t.manufacturerUnavailable}
                       </p>
 
                       <div className="medicine-result-price">
                         {medicine.mrp != null
                           ? `₹${Number(medicine.mrp).toFixed(2)}`
-                          : "Price unavailable"}
-                        <span>Listed MRP</span>
+                          : t.priceUnavailable}
+                        <span>{t.listedMrp}</span>
                       </div>
 
                       {/* PMBJP Match Telemetry Preview Pill */}
@@ -1074,30 +1047,40 @@ export default function App() {
                         <div className="generic-match-preview-pill">
                           <CheckCircle2 size={14} />
                           <span>
-                            {medicine.exactGenericMatchCount} Exact PMBJP {medicine.exactGenericMatchCount === 1 ? "Match" : "Matches"} • Save up to {medicine.bestGenericPreview.savingsPercent}% (₹{Number(medicine.bestGenericPreview.price).toFixed(2)})
+                            {format(
+                              medicine.exactGenericMatchCount === 1
+                                ? t.exactMatchSingle
+                                : t.exactMatchPlural,
+                              { count: medicine.exactGenericMatchCount }
+                            )}{" "}
+                            •{" "}
+                            {format(t.saveUpToPercent, {
+                              percent: medicine.bestGenericPreview.savingsPercent
+                            })}{" "}
+                            (₹{Number(medicine.bestGenericPreview.price).toFixed(2)})
                           </span>
                         </div>
                       ) : (
                         <div className="generic-match-neutral-pill">
                           <AlertCircle size={14} />
-                          <span>No PMBJP Generic Listed</span>
+                          <span>{t.noPmbjpGenericListed}</span>
                         </div>
                       )}
 
                       <div className="medicine-result-details">
                         <div>
-                          <span>Composition</span>
+                          <span>{t.composition}</span>
                           <strong>{composition(medicine)}</strong>
                         </div>
 
                         <div>
-                          <span>Dosage form</span>
-                          <strong>{medicine.dosageForm || "Not available"}</strong>
+                          <span>{t.dosageForm}</span>
+                          <strong>{medicine.dosageForm || t.notAvailable}</strong>
                         </div>
 
                         <div>
-                          <span>Pack size</span>
-                          <strong>{medicine.packSize || "Not available"}</strong>
+                          <span>{t.packSize}</span>
+                          <strong>{medicine.packSize || t.notAvailable}</strong>
                         </div>
                       </div>
 
@@ -1108,7 +1091,7 @@ export default function App() {
                           disabled={loading}
                           onClick={() => openAlternatives(medicine.brandName)}
                         >
-                          Compare Generic Substitute →
+                          {t.compareGenericSubstitute}
                         </button>
                       ) : (
                         <button
@@ -1117,7 +1100,7 @@ export default function App() {
                           disabled={loading}
                           onClick={() => openAlternatives(medicine.brandName)}
                         >
-                          View Composition Details
+                          {t.viewCompositionDetails}
                         </button>
                       )}
                     </article>
@@ -1126,7 +1109,9 @@ export default function App() {
               ) : (
                 <div className="no-results-banner">
                   <Info size={18} />
-                  <span>No branded medicines found matching "{data.searchTerm || query}".</span>
+                  <span>
+                    {format(t.noBrandedFound, { query: data.searchTerm || query })}
+                  </span>
                 </div>
               )
             );
@@ -1145,12 +1130,12 @@ export default function App() {
                         </div>
 
                         <span className="medicine-result-label generic-label">
-                          Jan Aushadhi / Generic
+                          {t.genericBadge}
                         </span>
 
                         {medicine.pmBjpCode && (
                           <span className="medicine-result-tag">
-                            Code: {medicine.pmBjpCode}
+                            {t.codeLabel}: {medicine.pmBjpCode}
                           </span>
                         )}
                       </div>
@@ -1165,24 +1150,24 @@ export default function App() {
                       <div className="medicine-result-price generic-price">
                         {medicine.price != null
                           ? `₹${Number(medicine.price).toFixed(2)}`
-                          : "Price unavailable"}
-                        <span>Jan Aushadhi Maximum Price</span>
+                          : t.priceUnavailable}
+                        <span>{t.janAushadhiMaxPrice}</span>
                       </div>
 
                       <div className="medicine-result-details">
                         <div>
-                          <span>Composition</span>
+                          <span>{t.composition}</span>
                           <strong>{composition(medicine)}</strong>
                         </div>
 
                         <div>
-                          <span>Dosage form</span>
-                          <strong>{medicine.dosageForm || "Not available"}</strong>
+                          <span>{t.dosageForm}</span>
+                          <strong>{medicine.dosageForm || t.notAvailable}</strong>
                         </div>
 
                         <div>
-                          <span>Pack size</span>
-                          <strong>{medicine.packSize || "Not available"}</strong>
+                          <span>{t.packSize}</span>
+                          <strong>{medicine.packSize || t.notAvailable}</strong>
                         </div>
                       </div>
 
@@ -1190,12 +1175,11 @@ export default function App() {
                         type="button"
                         className="alternatives-button generic-action-button"
                         onClick={() => {
-                          setSelectedKendra(0);
                           go("kendras");
                         }}
                       >
                         <MapPin size={16} />
-                        Find Jan Aushadhi Kendras
+                        {t.locateKendra}
                       </button>
                     </article>
                   ))}
@@ -1203,7 +1187,9 @@ export default function App() {
               ) : (
                 <div className="no-results-banner">
                   <Info size={18} />
-                  <span>No generic medicines found matching "{data.searchTerm || query}".</span>
+                  <span>
+                    {format(t.noGenericFound, { query: data.searchTerm || query })}
+                  </span>
                 </div>
               )
             );
@@ -1211,9 +1197,9 @@ export default function App() {
             return (
               <section className="search-results">
                 <div className="search-results-summary">
-                  <h2>Search results</h2>
+                  <h2>{t.searchResultsTitle}</h2>
                   <p>
-                    Found matches for:{" "}
+                    {t.foundMatchesFor}{" "}
                     <strong>{data.searchTerm || query}</strong>
                   </p>
                 </div>
@@ -1222,7 +1208,7 @@ export default function App() {
                   <>
                     <div className="search-section-header">
                       <h3>
-                        Branded medicines
+                        {t.brandedHeader}
                         <span className="results-count-pill">
                           {brandedList.length}
                         </span>
@@ -1244,7 +1230,7 @@ export default function App() {
                             className={`segmented-pill-btn ${activeDirectoryTab === "generic" ? "active" : ""}`}
                             onClick={() => setActiveDirectoryTab("generic")}
                           >
-                            Jan Aushadhi Generics ({genericList.length})
+                            {format(t.tabJanAushadhiGenerics, { count: genericList.length })}
                           </button>
                           <button
                             type="button"
@@ -1253,14 +1239,14 @@ export default function App() {
                             className={`segmented-pill-btn ${activeDirectoryTab === "brand" ? "active" : ""}`}
                             onClick={() => setActiveDirectoryTab("brand")}
                           >
-                            Retail Brands ({brandedList.length})
+                            {format(t.tabRetailBrands, { count: brandedList.length })}
                           </button>
                         </div>
                       </div>
                     ) : (
                       <div className="search-section-header">
                         <h3>
-                          Generic medicines (Jan Aushadhi)
+                          {t.genericHeader}
                           <span className="results-count-pill">
                             {genericList.length}
                           </span>
@@ -1277,9 +1263,7 @@ export default function App() {
 
                 <p className="safety-note">
                   <ShieldCheck size={16} />
-                  A database composition match does not establish clinical
-                  equivalence or therapeutic interchangeability. Always verify
-                  with a qualified healthcare professional before substituting medication.
+                  {t.safetyDisclaimer}
                 </p>
               </section>
             );
@@ -1292,10 +1276,11 @@ export default function App() {
         <main className="page-content">
           <div className="comparison-nav-bar">
             <button
+              type="button"
               className="back-link"
               onClick={() => go("search")}
             >
-              ← Back to results
+              {t.backToResults}
             </button>
             {scannedPrescriptionItems.length > 0 && (
               <button
@@ -1304,26 +1289,24 @@ export default function App() {
                 onClick={() => go("prescription")}
               >
                 <ArrowLeft size={16} />
-                ← Back to Scanned Prescription ({scannedPrescriptionItems.length} {scannedPrescriptionItems.length === 1 ? "item" : "items"})
+                ← {t.backToPrescriptionLabel} ({scannedPrescriptionItems.length}{" "}
+                {scannedPrescriptionItems.length === 1 ? t.itemSingular : t.itemPlural})
               </button>
             )}
           </div>
 
-           <div className="page-heading-row">
+          <div className="page-heading-row">
             <div>
-              <span className="eyebrow">PRODUCT DETAILS</span>
-              <h1 className="page-title">Compare medicines</h1>
-              <p>
-                Review product details and price information
-                side by side.
-              </p>
+              <span className="eyebrow">{t.comparisonEyebrow}</span>
+              <h1 className="page-title">{t.comparisonTitle}</h1>
+              <p>{t.comparisonSubtitle}</p>
             </div>
           </div>
 
           {loading && (
             <CapsuleLoader
-              label="Comparing bioequivalent PMBJP substitutes..."
-              sublabel="Verifying compositions and prices"
+              label={t.loaderComparingLabel}
+              sublabel={t.loaderComparingSublabel}
             />
           )}
 
@@ -1367,188 +1350,184 @@ export default function App() {
           </div>
 
           <div className="comparison-cards">
-  {/* Branded medicine */}
-  <article className="compare-product">
-    <div className="compare-product-top">
-      <div className="medicine-art">
-        <Pill size={28} />
-      </div>
+            {/* Branded medicine */}
+            <article className="compare-product">
+              <div className="compare-product-top">
+                <div className="medicine-art">
+                  <Pill size={28} />
+                </div>
 
-      <div>
-        <span className="tag tag-brown">
-          Branded medicine
-        </span>
+                <div>
+                  <span className="tag tag-brown">
+                    {t.brandedBadge}
+                  </span>
 
-        <h2>
-          {branded?.brandName || "Medicine not available"}
-        </h2>
+                  <h2>
+                    {branded?.brandName || t.medicineNotAvailable}
+                  </h2>
 
-        <p>
-          {branded?.manufacturer || "Manufacturer not available"}
-        </p>
-      </div>
-    </div>
+                  <p>
+                    {branded?.manufacturer || t.manufacturerUnavailable}
+                  </p>
+                </div>
+              </div>
 
-    <strong className="large-price">
-      ₹{branded?.mrp ?? "—"}
-    </strong>
+              <strong className="large-price">
+                ₹{branded?.mrp ?? "—"}
+              </strong>
 
-    <small>
-      Pack size: {branded?.packSize || "Not available"}
-    </small>
-
-    <p>
-      Composition: {composition(branded)}
-    </p>
-
-    <p>
-      Dosage form: {branded?.dosageForm || "Not available"}
-    </p>
-  </article>
-
-  {/* Potential generic alternatives */}
-  {alternatives.length > 0 ? (
-    alternatives.map((item, index) => {
-      const medicine = item.medicine;
-      const comparison = item.comparison;
-
-      return (
-        <article
-          className="compare-product compare-generic"
-          key={medicine._id || index}
-        >
-          <div className="compare-product-top">
-            <div className="medicine-art generic-art">
-              <Pill size={28} />
-            </div>
-
-            <div>
-              <span className="tag tag-green">
-                Potential generic candidate
-              </span>
-
-              <h2>
-                {medicine.medicineName || "Generic medicine"}
-              </h2>
+              <small>
+                {t.packSize}: {branded?.packSize || t.notAvailable}
+              </small>
 
               <p>
-                {medicine.manufacturer ||
-                  "Manufacturer not available"}
+                {t.composition}: {composition(branded)}
               </p>
-            </div>
+
+              <p>
+                {t.dosageForm}: {branded?.dosageForm || t.notAvailable}
+              </p>
+            </article>
+
+            {/* Potential generic alternatives */}
+            {alternatives.length > 0 ? (
+              alternatives.map((item, index) => {
+                const medicine = item.medicine;
+                const comparison = item.comparison;
+
+                return (
+                  <article
+                    className="compare-product compare-generic"
+                    key={medicine._id || index}
+                  >
+                    <div className="compare-product-top">
+                      <div className="medicine-art generic-art">
+                        <Pill size={28} />
+                      </div>
+
+                      <div>
+                        <span className="tag tag-green">
+                          {t.potentialGenericCandidate}
+                        </span>
+
+                        <h2>
+                          {medicine.medicineName || t.genericMedicineFallback}
+                        </h2>
+
+                        <p>
+                          {medicine.manufacturer || t.manufacturerUnavailable}
+                        </p>
+                      </div>
+                    </div>
+
+                    <strong className="large-price">
+                      ₹{medicine.price ?? "—"}
+                    </strong>
+
+                    <small>
+                      {t.packSize}: {medicine.packSize || t.notAvailable}
+                    </small>
+
+                    <p>
+                      {t.composition}: {composition(medicine)}
+                    </p>
+
+                    <p>
+                      {t.dosageForm}: {medicine.dosageForm || t.notAvailable}
+                    </p>
+
+                    {item.packSizeComparable && comparison ? (
+                      <div className="savings-panel">
+                        <div>
+                          <strong>{t.priceComparisonTitle}</strong>
+
+                          <p>
+                            {t.brandedPriceLabel}: ₹{branded?.mrp ?? "—"}
+                          </p>
+
+                          <p>
+                            {t.genericPriceLabel}: ₹{medicine.price ?? "—"}
+                          </p>
+
+                          <p>
+                            {t.potentialDifferenceLabel}: ₹
+                            {(
+                              Number(branded.mrp) -
+                              Number(medicine.price)
+                            ).toFixed(2)}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="info-message">
+                        {t.packSizeIncomparableNotice}
+                      </p>
+                    )}
+
+                    <p className="safety-note">
+                      {item.notice || t.preliminaryMatchNotice}
+                    </p>
+                  </article>
+                );
+              })
+            ) : (
+              <div className="empty-copy">
+                <Pill size={28} />
+
+                <h3>{t.noAlternativesTitle}</h3>
+
+                <p>{t.noAlternativesDesc}</p>
+              </div>
+            )}
           </div>
 
-          <strong className="large-price">
-            ₹{medicine.price ?? "—"}
-          </strong>
+          <section className="comparison-table-wrap">
+            <h2>{t.brandedInfoTableTitle}</h2>
 
-          <small>
-            Pack size: {medicine.packSize || "Not available"}
-          </small>
+            <table className="comparison-table">
+              <tbody>
+                <tr>
+                  <th>{t.tableMedicineName}</th>
+                  <td>
+                    {branded?.brandName || t.notAvailable}
+                  </td>
+                </tr>
 
-          <p>
-            Composition: {composition(medicine)}
-          </p>
+                <tr>
+                  <th>{t.tableActiveIngredients}</th>
+                  <td>{composition(branded)}</td>
+                </tr>
 
-          <p>
-            Dosage form: {medicine.dosageForm || "Not available"}
-          </p>
+                <tr>
+                  <th>{t.tableDosageForm}</th>
+                  <td>
+                    {branded?.dosageForm || t.notAvailable}
+                  </td>
+                </tr>
 
-          {item.packSizeComparable && comparison ? (
-            <div className="savings-panel">
-              <div>
-                <strong>Price comparison</strong>
+                <tr>
+                  <th>{t.tablePackSize}</th>
+                  <td>
+                    {branded?.packSize || t.notAvailable}
+                  </td>
+                </tr>
 
-                <p>
-                  Branded price: ₹{branded?.mrp ?? "—"}
-                </p>
+                <tr>
+                  <th>{t.tableManufacturer}</th>
+                  <td>
+                    {branded?.manufacturer || t.notAvailable}
+                  </td>
+                </tr>
 
-                <p>
-                  Generic price: ₹{medicine.price ?? "—"}
-                </p>
-
-                <p>
-                  Potential difference: ₹
-                  {(
-                    Number(branded.mrp) -
-                    Number(medicine.price)
-                  ).toFixed(2)}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <p className="info-message">
-              A reliable price comparison is unavailable
-              because comparable pack-size information is
-              missing or does not match.
-            </p>
-          )}
-
-          <p className="safety-note">
-            {item.notice ||
-              "This is a preliminary database match, not confirmation of clinical interchangeability."}
-          </p>
-        </article>
-      );
-    })
-  ) : (
-    <div className="empty-copy">
-      <Pill size={28} />
-
-      <h3>No potential alternatives found</h3>
-
-      <p>
-        The current database did not return any matching
-        generic candidates for this branded medicine.
-      </p>
-    </div>
-  )}
-</div>
-        <section className="comparison-table-wrap">
-  <h2>Branded medicine information</h2>
-
-  <table className="comparison-table">
-    <tbody>
-      <tr>
-        <th>Medicine name</th>
-        <td>
-          {branded?.brandName || "Not available"}
-        </td>
-      </tr>
-
-      <tr>
-        <th>Active ingredients</th>
-        <td>{composition(branded)}</td>
-      </tr>
-
-      <tr>
-        <th>Dosage form</th>
-        <td>
-          {branded?.dosageForm || "Not available"}
-        </td>
-      </tr>
-
-      <tr>
-        <th>Pack size</th>
-        <td>
-          {branded?.packSize || "Not available"}
-        </td>
-      </tr>
-
-      <tr>
-        <th>Manufacturer</th>
-        <td>
-          {branded?.manufacturer || "Not available"}
-        </td>
-      </tr>
-
-      <tr>
-        <th>Listed MRP</th>
-        <td>₹{branded?.mrp ?? "Not available"}</td>
-      </tr>
-    </tbody>
-  </table>
-</section>
+                <tr>
+                  <th>{t.tableListedMrp}</th>
+                  <td>
+                    {branded?.mrp != null ? `₹${branded.mrp}` : t.notAvailable}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
 
           <div className="savings-panel">
             <Tile>
@@ -1556,26 +1535,21 @@ export default function App() {
             </Tile>
 
             <div>
-              <strong>Potential price difference</strong>
-              <p>
-                Compare prices only when pack sizes and quantities
-                are equivalent.
-              </p>
+              <strong>{t.potentialPriceDifferenceTitle}</strong>
+              <p>{t.potentialPriceDifferenceDesc}</p>
             </div>
 
             <div className="savings-amount">
               {branded?.mrp != null && current?.price != null
-                ? `₹${Math.max(0, branded.mrp - current.price)}`
+                ? `₹${Math.max(0, Number(branded.mrp) - Number(current.price)).toFixed(2)}`
                 : "—"}
-              <small>potential difference</small>
+              <small>{t.potentialDifferenceSmall}</small>
             </div>
           </div>
 
           <p className="safety-note">
             <ShieldCheck size={17} />
-            This comparison does not establish clinical
-            equivalence. Do not change prescribed medication
-            based on this page alone.
+            {t.comparisonSafetyNote}
           </p>
         </main>
       )}
@@ -1587,11 +1561,9 @@ export default function App() {
       >
         <div className="page-heading-row">
           <div>
-            <span className="eyebrow">PRESCRIPTION SUPPORT (JANSYNC-VISION)</span>
-            <h1 className="page-title">Scan prescription</h1>
-            <p>
-              Scan prescription image using client-side OCR, review and confirm detected medicines, then search for potential generic alternatives.
-            </p>
+            <span className="eyebrow">{t.prescriptionEyebrow}</span>
+            <h1 className="page-title">{t.prescriptionTitle}</h1>
+            <p>{t.prescriptionSubtitle}</p>
           </div>
         </div>
 
@@ -1610,13 +1582,11 @@ export default function App() {
         <main className="page-content">
           <div className="page-heading-row">
             <div>
-              <span className="eyebrow">STORE LOCATOR (JANSYNC-GEO)</span>
+              <span className="eyebrow">{t.kendrasEyebrow}</span>
               <h1 className="page-title">
-                Find Jan Aushadhi Kendras
+                {t.kendraLocatorTitle}
               </h1>
-              <p>
-                Explore nearby Jan Aushadhi Kendras using interactive OpenStreetMap maps, PIN code lookup, and route directions.
-              </p>
+              <p>{t.kendraLocatorSubtitle}</p>
             </div>
           </div>
 
@@ -1629,12 +1599,9 @@ export default function App() {
         <main className="page-content">
           <div className="page-heading-row">
             <div>
-              <span className="eyebrow">PORTAL ADMINISTRATION</span>
-              <h1 className="page-title">Catalog Management</h1>
-              <p>
-                Add and manage verified branded medicines, Jan Aushadhi generic records,
-                and Kendra store entries.
-              </p>
+              <span className="eyebrow">{t.adminEyebrow}</span>
+              <h1 className="page-title">{t.adminTitle}</h1>
+              <p>{t.adminSubtitle}</p>
             </div>
           </div>
 
@@ -1660,17 +1627,19 @@ export default function App() {
       {/* MOBILE BOTTOM NAVIGATION */}
       <nav
         className="mobile-bottom-nav"
-        aria-label="Mobile navigation"
+        aria-label={t.ariaLabelMobileNav}
       >
         <button
+          type="button"
           className={view === "home" ? "selected" : ""}
           onClick={() => go("home")}
         >
           <HeartPulse size={19} />
-          <span>Home</span>
+          <span>{t.navHome}</span>
         </button>
 
         <button
+          type="button"
           className={
             ["search", "comparison"].includes(view)
               ? "selected"
@@ -1679,25 +1648,27 @@ export default function App() {
           onClick={handleNavMedicines}
         >
           <Pill size={19} />
-          <span>Medicines</span>
+          <span>{t.navMedicines}</span>
         </button>
 
         <button
+          type="button"
           className={
             view === "prescription" ? "selected" : ""
           }
           onClick={() => go("prescription")}
         >
           <FileText size={19} />
-          <span>Prescription</span>
+          <span>{t.navPrescription}</span>
         </button>
 
         <button
+          type="button"
           className={view === "kendras" ? "selected" : ""}
           onClick={() => go("kendras")}
         >
           <MapPin size={19} />
-          <span>Kendras</span>
+          <span>{t.navKendrasShort}</span>
         </button>
       </nav>
     </div>

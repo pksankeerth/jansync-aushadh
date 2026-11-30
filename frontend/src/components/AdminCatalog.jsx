@@ -7,13 +7,15 @@ import {
   CheckCircle2,
   AlertTriangle
 } from "lucide-react";
+import { useLanguage } from "../context/LanguageContext";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
+  const { t, format } = useLanguage();
   const [section, setSection] = useState("branded"); // "branded" | "generic" | "kendra"
   const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState({ key: "", vars: {}, raw: "" });
   const [error, setError] = useState("");
 
   // Branded Form
@@ -47,7 +49,7 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
 
   async function handleAddBranded(e) {
     e.preventDefault();
-    setNotice("");
+    setNotice({ key: "", vars: {}, raw: "" });
     setError("");
     setLoading(true);
 
@@ -74,9 +76,9 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Failed to add branded medicine");
+      if (!res.ok) throw new Error(data.message || t.adminErrAddBranded);
 
-      setNotice(`✔ Branded medicine "${brandName}" added to catalog successfully!`);
+      setNotice({ key: "adminBrandedAdded", vars: { name: brandName }, raw: "" });
       setBrandName("");
       setBrandMfr("");
       setBrandSalt("");
@@ -92,7 +94,7 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
 
   async function handleAddGeneric(e) {
     e.preventDefault();
-    setNotice("");
+    setNotice({ key: "", vars: {}, raw: "" });
     setError("");
     setLoading(true);
 
@@ -120,9 +122,9 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Failed to add generic medicine");
+      if (!res.ok) throw new Error(data.message || t.adminErrAddGeneric);
 
-      setNotice(`✔ Generic medicine "${genericName}" added to catalog successfully!`);
+      setNotice({ key: "adminGenericAdded", vars: { name: genericName }, raw: "" });
       setGenericName("");
       setGenericSalt("");
       setGenericStrength("");
@@ -138,7 +140,7 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
 
   async function handleAddKendra(e) {
     e.preventDefault();
-    setNotice("");
+    setNotice({ key: "", vars: {}, raw: "" });
     setError("");
     setLoading(true);
 
@@ -169,9 +171,9 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Failed to add Kendra");
+      if (!res.ok) throw new Error(data.message || t.adminErrAddKendra);
 
-      setNotice(`✔ Jan Aushadhi Kendra "${kendraName}" added successfully!`);
+      setNotice({ key: "adminKendraAdded", vars: { name: kendraName }, raw: "" });
       setKendraName("");
       setKendraAddr("");
       setKendraPin("");
@@ -184,13 +186,15 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
     }
   }
 
+  const noticeText = notice.key ? format(t[notice.key], notice.vars) : notice.raw;
+
   return (
     <div className="admin-catalog-view">
       <div className="admin-badge-strip">
         <ShieldCheck size={20} />
         <div>
-          <strong>Role-Based Access: Catalog Administrator ({currentUser?.name})</strong>
-          <small>Manage medicines catalogue and Jan Aushadhi store listings</small>
+          <strong>{format(t.adminBadgeRole, { name: currentUser?.name || "" })}</strong>
+          <small>{t.adminBadgeSub}</small>
         </div>
       </div>
 
@@ -200,12 +204,12 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
           className={`admin-nav-btn ${section === "branded" ? "active" : ""}`}
           onClick={() => {
             setSection("branded");
-            setNotice("");
+            setNotice({ key: "", vars: {}, raw: "" });
             setError("");
           }}
         >
           <Pill size={16} />
-          Add Branded Medicine
+          {t.adminTabBranded}
         </button>
 
         <button
@@ -213,12 +217,12 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
           className={`admin-nav-btn ${section === "generic" ? "active" : ""}`}
           onClick={() => {
             setSection("generic");
-            setNotice("");
+            setNotice({ key: "", vars: {}, raw: "" });
             setError("");
           }}
         >
           <PlusCircle size={16} />
-          Add Generic Medicine
+          {t.adminTabGeneric}
         </button>
 
         <button
@@ -226,19 +230,19 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
           className={`admin-nav-btn ${section === "kendra" ? "active" : ""}`}
           onClick={() => {
             setSection("kendra");
-            setNotice("");
+            setNotice({ key: "", vars: {}, raw: "" });
             setError("");
           }}
         >
           <MapPin size={16} />
-          Add Kendra Store
+          {t.adminTabKendra}
         </button>
       </div>
 
-      {notice && (
+      {noticeText && (
         <div className="admin-notice-success">
           <CheckCircle2 size={16} />
-          <span>{notice}</span>
+          <span>{noticeText}</span>
         </div>
       )}
 
@@ -252,50 +256,50 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
       {/* Branded Form */}
       {section === "branded" && (
         <form className="admin-form-card" onSubmit={handleAddBranded}>
-          <h3>Add New Branded Medicine</h3>
+          <h3>{t.adminBrandedFormTitle}</h3>
           <div className="form-grid-2">
             <div className="form-group">
-              <label>Brand Name</label>
+              <label>{t.adminLabelBrandName}</label>
               <input
                 required
-                placeholder="e.g. Crocin Advance"
+                placeholder={t.adminPlaceholderBrandName}
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Manufacturer</label>
+              <label>{t.adminLabelManufacturer}</label>
               <input
                 required
-                placeholder="e.g. GlaxoSmithKline"
+                placeholder={t.adminPlaceholderManufacturer}
                 value={brandMfr}
                 onChange={(e) => setBrandMfr(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Salt / Active Ingredient</label>
+              <label>{t.adminLabelSalt}</label>
               <input
                 required
-                placeholder="e.g. Paracetamol"
+                placeholder={t.adminPlaceholderSalt}
                 value={brandSalt}
                 onChange={(e) => setBrandSalt(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Strength</label>
+              <label>{t.adminLabelStrength}</label>
               <input
                 required
-                placeholder="e.g. 500mg, 650mg, 0.5g"
+                placeholder={t.adminPlaceholderStrength}
                 value={brandStrength}
                 onChange={(e) => setBrandStrength(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Dosage Form</label>
+              <label>{t.adminLabelDosageForm}</label>
               <select value={brandForm} onChange={(e) => setBrandForm(e.target.value)}>
                 <option value="Tablet">Tablet</option>
                 <option value="Capsule">Capsule</option>
@@ -306,22 +310,22 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
             </div>
 
             <div className="form-group">
-              <label>Pack Size</label>
+              <label>{t.adminLabelPackSize}</label>
               <input
                 required
-                placeholder="e.g. 10 tablets, 15 tablets"
+                placeholder={t.adminPlaceholderBrandPack}
                 value={brandPack}
                 onChange={(e) => setBrandPack(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Maximum Retail Price (₹ MRP)</label>
+              <label>{t.adminLabelMrp}</label>
               <input
                 type="number"
                 step="0.01"
                 required
-                placeholder="e.g. 45.00"
+                placeholder={t.adminPlaceholderMrp}
                 value={brandMrp}
                 onChange={(e) => setBrandMrp(e.target.value)}
               />
@@ -329,7 +333,7 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
           </div>
 
           <button type="submit" className="primary-button admin-submit-btn" disabled={loading}>
-            {loading ? "Adding..." : "Save Branded Medicine"}
+            {loading ? t.adminAdding : t.adminSaveBranded}
           </button>
         </form>
       )}
@@ -337,20 +341,20 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
       {/* Generic Form */}
       {section === "generic" && (
         <form className="admin-form-card" onSubmit={handleAddGeneric}>
-          <h3>Add Jan Aushadhi / Generic Medicine</h3>
+          <h3>{t.adminGenericFormTitle}</h3>
           <div className="form-grid-2">
             <div className="form-group">
-              <label>Generic Medicine Name</label>
+              <label>{t.adminLabelGenericName}</label>
               <input
                 required
-                placeholder="e.g. Paracetamol 500mg"
+                placeholder={t.adminPlaceholderGenericName}
                 value={genericName}
                 onChange={(e) => setGenericName(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Manufacturer / Agency</label>
+              <label>{t.adminLabelAgency}</label>
               <input
                 required
                 value={genericMfr}
@@ -359,27 +363,27 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
             </div>
 
             <div className="form-group">
-              <label>Salt / Active Ingredient</label>
+              <label>{t.adminLabelSalt}</label>
               <input
                 required
-                placeholder="e.g. Paracetamol"
+                placeholder={t.adminPlaceholderSalt}
                 value={genericSalt}
                 onChange={(e) => setGenericSalt(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Strength</label>
+              <label>{t.adminLabelStrength}</label>
               <input
                 required
-                placeholder="e.g. 500mg"
+                placeholder={t.adminPlaceholderGenericStrength}
                 value={genericStrength}
                 onChange={(e) => setGenericStrength(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Dosage Form</label>
+              <label>{t.adminLabelDosageForm}</label>
               <select value={genericForm} onChange={(e) => setGenericForm(e.target.value)}>
                 <option value="Tablet">Tablet</option>
                 <option value="Capsule">Capsule</option>
@@ -389,31 +393,31 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
             </div>
 
             <div className="form-group">
-              <label>Pack Size</label>
+              <label>{t.adminLabelPackSize}</label>
               <input
                 required
-                placeholder="e.g. 10 tablets"
+                placeholder={t.adminPlaceholderGenericPack}
                 value={genericPack}
                 onChange={(e) => setGenericPack(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Jan Aushadhi Price (₹)</label>
+              <label>{t.adminLabelGenericPrice}</label>
               <input
                 type="number"
                 step="0.01"
                 required
-                placeholder="e.g. 7.50"
+                placeholder={t.adminPlaceholderGenericPrice}
                 value={genericPrice}
                 onChange={(e) => setGenericPrice(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>PMBJP Drug Code (optional)</label>
+              <label>{t.adminLabelPmbjpCode}</label>
               <input
-                placeholder="e.g. PMBJP00042"
+                placeholder={t.adminPlaceholderPmbjpCode}
                 value={pmBjpCode}
                 onChange={(e) => setPmBjpCode(e.target.value)}
               />
@@ -421,7 +425,7 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
           </div>
 
           <button type="submit" className="primary-button admin-submit-btn" disabled={loading}>
-            {loading ? "Adding..." : "Save Generic Medicine"}
+            {loading ? t.adminAdding : t.adminSaveGeneric}
           </button>
         </form>
       )}
@@ -429,30 +433,30 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
       {/* Kendra Form */}
       {section === "kendra" && (
         <form className="admin-form-card" onSubmit={handleAddKendra}>
-          <h3>Add Jan Aushadhi Kendra Store</h3>
+          <h3>{t.adminKendraFormTitle}</h3>
           <div className="form-grid-2">
             <div className="form-group">
-              <label>Kendra Name</label>
+              <label>{t.adminLabelKendraName}</label>
               <input
                 required
-                placeholder="e.g. Jan Aushadhi Kendra - Rajajinagar"
+                placeholder={t.adminPlaceholderKendraName}
                 value={kendraName}
                 onChange={(e) => setKendraName(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Full Address</label>
+              <label>{t.adminLabelFullAddress}</label>
               <input
                 required
-                placeholder="e.g. 34, 1st Main Road, Rajajinagar"
+                placeholder={t.adminPlaceholderFullAddress}
                 value={kendraAddr}
                 onChange={(e) => setKendraAddr(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>City</label>
+              <label>{t.adminLabelCity}</label>
               <input
                 required
                 value={kendraCity}
@@ -461,7 +465,7 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
             </div>
 
             <div className="form-group">
-              <label>State</label>
+              <label>{t.adminLabelState}</label>
               <input
                 required
                 value={kendraState}
@@ -470,39 +474,39 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
             </div>
 
             <div className="form-group">
-              <label>PIN Code</label>
+              <label>{t.adminLabelPinCode}</label>
               <input
                 required
-                placeholder="e.g. 560010"
+                placeholder={t.adminPlaceholderPinCode}
                 value={kendraPin}
                 onChange={(e) => setKendraPin(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Contact Phone</label>
+              <label>{t.adminLabelPhone}</label>
               <input
-                placeholder="e.g. +91 80 2315 4400"
+                placeholder={t.adminPlaceholderPhone}
                 value={kendraPhone}
                 onChange={(e) => setKendraPhone(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Latitude (Coordinates)</label>
+              <label>{t.adminLabelLat}</label>
               <input
                 required
-                placeholder="e.g. 12.9863"
+                placeholder={t.adminPlaceholderLat}
                 value={kendraLat}
                 onChange={(e) => setKendraLat(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label>Longitude (Coordinates)</label>
+              <label>{t.adminLabelLng}</label>
               <input
                 required
-                placeholder="e.g. 77.5539"
+                placeholder={t.adminPlaceholderLng}
                 value={kendraLng}
                 onChange={(e) => setKendraLng(e.target.value)}
               />
@@ -510,7 +514,7 @@ export default function AdminCatalog({ currentUser, onCatalogueUpdated }) {
           </div>
 
           <button type="submit" className="primary-button admin-submit-btn" disabled={loading}>
-            {loading ? "Adding..." : "Save Kendra Store"}
+            {loading ? t.adminAdding : t.adminSaveKendra}
           </button>
         </form>
       )}

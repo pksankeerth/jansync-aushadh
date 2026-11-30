@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Search, X, Loader2, Pill, ArrowRight } from "lucide-react";
+import { Search, X, Loader2, ArrowRight } from "lucide-react";
+import { useLanguage } from "../context/LanguageContext";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
@@ -12,12 +13,16 @@ export default function MedicineSearchBar({
   onChange,
   onSearch,
   onClear,
-  placeholder = "Enter a medicine name...",
-  ariaLabel = "Search medicines",
-  submitButtonText = "Search",
+  placeholder,
+  ariaLabel,
+  submitButtonText,
   submitButtonIcon = true,
   disabled = false
 }) {
+  const { t } = useLanguage();
+  const resolvedPlaceholder = placeholder || t.searchShortPlaceholder;
+  const resolvedAriaLabel = ariaLabel || t.directorySearchAria;
+  const resolvedSubmitText = submitButtonText || t.searchButton;
   const [suggestions, setSuggestions] = useState([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -158,7 +163,7 @@ export default function MedicineSearchBar({
     }
 
     if (trimmed.length === 1) {
-      setHelperHint("Enter at least 2 characters to search");
+      setHelperHint(t.errMinSearchChars);
       return;
     }
 
@@ -231,15 +236,15 @@ export default function MedicineSearchBar({
                 setShowDropdown(true);
               }
             }}
-            placeholder={placeholder}
-            aria-label={ariaLabel}
+            placeholder={resolvedPlaceholder}
+            aria-label={resolvedAriaLabel}
             autoComplete="off"
             spellCheck="false"
           />
 
           <div className="search-field-actions">
             {suggestLoading && (
-              <span className="search-inline-spinner" title="Loading suggestions">
+              <span className="search-inline-spinner" title={t.loadingSuggestionsTitle}>
                 <Loader2 size={16} className="spin-icon" />
               </span>
             )}
@@ -253,8 +258,8 @@ export default function MedicineSearchBar({
                   e.stopPropagation();
                   handleClearClick(e);
                 }}
-                title="Clear search"
-                aria-label="Clear search"
+                title={t.clearSearchTitle}
+                aria-label={t.clearSearchTitle}
               >
                 <X size={16} />
               </button>
@@ -264,10 +269,10 @@ export default function MedicineSearchBar({
 
         <button type="submit" disabled={disabled}>
           {disabled ? (
-            "Searching..."
+            t.searching
           ) : (
             <>
-              {submitButtonText} {submitButtonIcon && <ArrowRight size={18} />}
+              {resolvedSubmitText} {submitButtonIcon && <ArrowRight size={18} />}
             </>
           )}
         </button>
@@ -284,7 +289,7 @@ export default function MedicineSearchBar({
         <ul
           className="search-autocomplete-dropdown"
           role="listbox"
-          aria-label="Medicine search suggestions"
+          aria-label={t.suggestionsAriaLabel}
         >
           {suggestions.map((item, idx) => (
             <li
@@ -310,7 +315,7 @@ export default function MedicineSearchBar({
                       item.type === "generic" ? "suggest-badge--generic" : "suggest-badge--brand"
                     }`}
                   >
-                    {item.type === "generic" ? "Jan Aushadhi" : "Brand"}
+                    {item.type === "generic" ? t.suggestBadgeGeneric : t.suggestBadgeBrand}
                   </span>
                 </div>
 
@@ -321,7 +326,7 @@ export default function MedicineSearchBar({
 
               {item.price != null && (
                 <div className="suggest-item-price">
-                  <span>MRP</span>
+                  <span>{t.suggestMrpLabel}</span>
                   <strong>₹{Number(item.price).toFixed(2)}</strong>
                 </div>
               )}

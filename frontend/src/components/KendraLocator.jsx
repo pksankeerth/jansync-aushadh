@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { useLanguage } from "../context/LanguageContext";
 
 // Fix Leaflet default marker icon paths in bundled environments
 const defaultMarkerIcon = L.icon({
@@ -38,13 +39,14 @@ const activeMarkerIcon = L.icon({
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 export default function KendraLocator() {
+  const { t, format } = useLanguage();
   const [kendras, setKendras] = useState([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [mapMode, setMapMode] = useState(true);
   const [_userLocation, setUserLocation] = useState(null);
-  const [geoNotice, setGeoNotice] = useState("");
+  const [geoNotice, setGeoNotice] = useState({ key: "", vars: {} });
 
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -57,7 +59,7 @@ export default function KendraLocator() {
 
   async function fetchKendras(searchTerm = "") {
     setLoading(true);
-    setGeoNotice("");
+    setGeoNotice({ key: "", vars: {} });
     try {
       const url = searchTerm.trim()
         ? `${API}/api/kendras/search?q=${encodeURIComponent(searchTerm.trim())}`
@@ -69,11 +71,11 @@ export default function KendraLocator() {
         setSelectedIndex(0);
       } else {
         setKendras([]);
-        setGeoNotice("No Kendras found for this location or PIN code.");
+        setGeoNotice({ key: "kendraNoResultsNotice", vars: {} });
       }
     } catch (err) {
       console.error("Kendra fetch error:", err);
-      setGeoNotice("Could not connect to Kendra directory backend.");
+      setGeoNotice({ key: "kendraConnectError", vars: {} });
     } finally {
       setLoading(false);
     }
@@ -81,12 +83,12 @@ export default function KendraLocator() {
 
   async function locateNearMe() {
     if (!navigator.geolocation) {
-      setGeoNotice("Geolocation is not supported by your browser.");
+      setGeoNotice({ key: "geoUnsupported", vars: {} });
       return;
     }
 
     setLoading(true);
-    setGeoNotice("Detecting your location...");
+    setGeoNotice({ key: "geoDetecting", vars: {} });
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
@@ -101,24 +103,22 @@ export default function KendraLocator() {
           if (json.kendras && json.kendras.length > 0) {
             setKendras(json.kendras);
             setSelectedIndex(0);
-            setGeoNotice(`Found ${json.kendras.length} Kendras within 25 km of your location.`);
+            setGeoNotice({ key: "geoFoundCount", vars: { count: json.kendras.length } });
           } else {
             // Fallback to Bengaluru if user is far from seeded coordinates
-            setGeoNotice(
-              "No sample Kendras nearby your detected coordinates. Displaying Bengaluru catalogue."
-            );
+            setGeoNotice({ key: "geoFallbackNotice", vars: {} });
             fetchKendras("Bengaluru");
           }
         } catch (err) {
           console.error("Nearby kendras fetch error:", err);
-          setGeoNotice("Failed to query nearby Kendras.");
+          setGeoNotice({ key: "geoQueryFailed", vars: {} });
         } finally {
           setLoading(false);
         }
       },
       (err) => {
         console.warn("Geolocation denied or unavailable:", err.message);
-        setGeoNotice("Location access denied or unavailable. You can search by PIN code or city.");
+        setGeoNotice({ key: "geoDenied", vars: {} });
         setLoading(false);
       },
       { timeout: 8000, enableHighAccuracy: true }
@@ -174,8 +174,8 @@ export default function KendraLocator() {
             ${k.phone ? `<p style="margin: 0 0 4px; color: #87451f; font-weight: 600;">📞 ${k.phone}</p>` : ""}
             <p style="margin: 0 0 8px; color: #737b84; font-size: 11px;">⏰ ${k.openingHours || "09:30 AM - 08:30 PM"}</p>
             <div style="display: flex; gap: 8px; margin-top: 8px;">
-              <a href="${gMapsUrl}" target="_blank" rel="noopener noreferrer" style="color: #87451f; font-weight: 700; text-decoration: underline; font-size: 12px;">Google Maps &rarr;</a>
-              <a href="${osmUrl}" target="_blank" rel="noopener noreferrer" style="color: #4b5563; text-decoration: underline; font-size: 12px;">OSM</a>
+              <a href="${gMapsUrl}" target="_blank" rel="noopener noreferrer" style="color: #87451f; font-weight: 700; text-decoration: underline; font-size: 12px;">${t.popupGoogleMaps} &rarr;</a>
+              <a href="${osmUrl}" target="_blank" rel="noopener noreferrer" style="color: #4b5563; text-decoration: underline; font-size: 12px;">${t.popupOsm}</a>
             </div>
           </div>
         `);
@@ -192,8 +192,9 @@ export default function KendraLocator() {
         map.fitBounds(L.latLngBounds(group), { padding: [40, 40], maxZoom: 14 });
       }
     }
-  }, [mapMode, kendras, selectedIndex]);
+  }, [mapMode, kendras, selectedIndex, t.popupGoogleMaps, t.popupOsm]);
 
+  const resolvedNotice = geoNotice.key ? format(t[geoNotice.key], geoNotice.vars) : "";
 
   return (
     <div className="kendra-locator-component">
@@ -210,11 +211,11 @@ export default function KendraLocator() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by city, area, or PIN code (e.g. Koramangala, 560034)..."
-            aria-label="Kendra search query"
+            placeholder={t.kendraSearchPlaceholder}
+            aria-label={t.kendraSearchAria}
           />
           <button type="submit" className="kendra-search-submit-btn" disabled={loading}>
-            {loading ? "Searching..." : "Search"}
+            {loading ? t.searching : t.searchButton}
           </button>
         </form>
 
@@ -224,10 +225,10 @@ export default function KendraLocator() {
             className="locate-me-btn"
             onClick={locateNearMe}
             disabled={loading}
-            title="Locate nearest Kendras using GPS"
+            title={t.nearMeTitle}
           >
             <LocateFixed size={17} />
-            <span>Near Me</span>
+            <span>{t.nearMeBtn}</span>
           </button>
 
           <button
@@ -236,15 +237,15 @@ export default function KendraLocator() {
             onClick={() => setMapMode(!mapMode)}
           >
             <SlidersHorizontal size={16} />
-            <span>{mapMode ? "List View" : "Map View"}</span>
+            <span>{mapMode ? t.listViewBtn : t.mapViewBtn}</span>
           </button>
         </div>
       </div>
 
-      {geoNotice && (
+      {resolvedNotice && (
         <div className="kendra-notice-banner">
           <Compass size={16} />
-          <span>{geoNotice}</span>
+          <span>{resolvedNotice}</span>
         </div>
       )}
 
@@ -253,8 +254,8 @@ export default function KendraLocator() {
         {/* Left List */}
         <section className="kendra-list-panel">
           <div className="kendra-list-header">
-            <strong>Matching Kendras ({kendras.length})</strong>
-            <small>Sorted by distance / relevance</small>
+            <strong>{format(t.matchingKendras, { count: kendras.length })}</strong>
+            <small>{t.sortedByDistance}</small>
           </div>
 
           <div className="kendra-items-scroll">
@@ -301,7 +302,7 @@ export default function KendraLocator() {
                       {k.distanceDisplay && (
                         <span className="distance-badge">
                           <Navigation size={12} />
-                          {k.distanceDisplay} away
+                          {k.distanceDisplay} {t.awaySuffix}
                         </span>
                       )}
                     </div>
@@ -315,7 +316,7 @@ export default function KendraLocator() {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <Navigation size={13} />
-                        Google Maps Directions
+                        {t.googleMapsDirections}
                         <ExternalLink size={12} />
                       </a>
                     </div>
@@ -325,18 +326,15 @@ export default function KendraLocator() {
             ) : (
               <div className="kendra-empty-state">
                 <AlertCircle size={24} />
-                <p>No Kendras found matching your query.</p>
-                <small>Try searching for "Bengaluru", "560034", or click "Near Me".</small>
+                <p>{t.kendraEmptyTitle}</p>
+                <small>{t.kendraEmptyHint}</small>
               </div>
             )}
           </div>
 
           <div className="kendra-disclaimer">
             <ShieldAlert size={14} />
-            <span>
-              Illustrative seed listings for MCA major project evaluation. Verified PMBJP Kendra
-              records should be synchronized from official national portals.
-            </span>
+            <span>{t.kendraDisclaimer}</span>
           </div>
         </section>
 

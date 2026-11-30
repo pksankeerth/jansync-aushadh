@@ -23,10 +23,12 @@ import { createWorker } from "tesseract.js";
 import { enhanceScan } from "../utils/scanEnhancer";
 import { parsePrescriptionText } from "../utils/prescriptionParser";
 import CapsuleLoader from "./CapsuleLoader";
+import { useLanguage } from "../context/LanguageContext";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsChange }) {
+  const { t, format } = useLanguage();
   const [file, setFile] = useState(null);
   const [originalImageUrl, setOriginalImageUrl] = useState("");
   const [enhancedPreview, setEnhancedPreview] = useState("");
@@ -47,11 +49,11 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
   const [scanning, setScanning] = useState(false);
   const [aiScanning, setAiScanning] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [statusText, setStatusText] = useState("");
+  const [statusKey, setStatusKey] = useState("");
   const [confidence, setConfidence] = useState(null);
   const [aiEnhanced, setAiEnhanced] = useState(false);
-  const [aiNotice, setAiNotice] = useState("");
-  const [errorMessage, setErrorMessage] = useState("");
+  const [aiNoticeKey, setAiNoticeKey] = useState("");
+  const [errorState, setErrorState] = useState({ key: "", raw: "" });
 
   // Raw & parsed results
   const [extractedRawText, setExtractedRawText] = useState("");
@@ -65,8 +67,9 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
 
   // Clean up debounce timers on unmount
   useEffect(() => {
+    const timers = debounceTimers.current;
     return () => {
-      Object.values(debounceTimers.current).forEach((t) => clearTimeout(t));
+      Object.values(timers).forEach((timerId) => clearTimeout(timerId));
     };
   }, []);
 
@@ -84,20 +87,20 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
     if (!selectedFile) return;
 
     if (!["image/jpeg", "image/png", "image/webp"].includes(selectedFile.type)) {
-      setErrorMessage("Please choose a valid JPG, PNG, or WebP image.");
+      setErrorState({ key: "errInvalidImageType", raw: "" });
       return;
     }
 
     if (selectedFile.size > 15 * 1024 * 1024) {
-      setErrorMessage("File exceeds 15 MB limit. Please choose a smaller image.");
+      setErrorState({ key: "errFileTooLarge", raw: "" });
       return;
     }
 
-    setErrorMessage("");
+    setErrorState({ key: "", raw: "" });
     setFile(selectedFile);
     setConfidence(null);
     setAiEnhanced(false);
-    setAiNotice("");
+    setAiNoticeKey("");
     setExtractedRawText("");
     setMedicineCards([]);
     setIsCropping(false);
@@ -142,7 +145,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
       setActiveView("enhanced");
     } catch (err) {
       console.error("Crop enhancement error:", err);
-      setErrorMessage("Failed to crop image region. Please try again.");
+      setErrorState({ key: "errCropFailed", raw: "" });
     }
   }
 
@@ -296,22 +299,22 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
    */
   async function runOCR() {
     if (!originalImageRef.current && !originalImageUrl) {
-      setErrorMessage("Please upload a prescription image first.");
+      setErrorState({ key: "errUploadFirst", raw: "" });
       return;
     }
 
     setScanning(true);
     setProgress(0);
-    setStatusText("Initializing JanSync-Vision OCR engine...");
-    setErrorMessage("");
-    setAiNotice("");
+    setStatusKey("statusInitOcr");
+    setErrorState({ key: "", raw: "" });
+    setAiNoticeKey("");
 
     let worker = null;
     let shouldAutoTriggerAI = false;
     try {
       worker = await createWorker("eng");
 
-      setStatusText("Scanning high-contrast canvas pixels...");
+      setStatusKey("statusScanningPixels");
       setProgress(30);
 
       // Best scan quality: use binarized if available, else enhanced
@@ -322,7 +325,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
       const conf = Math.round(ret.data.confidence || 0);
 
       setProgress(85);
-      setStatusText("Parsing clinical noise & dosing schedules...");
+      setStatusKey("statusParsingClinical");
 
       setConfidence(conf);
       setExtractedRawText(text);
@@ -337,7 +340,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
         verifyCard(item.id, item.medicineName);
       });
 
-      setStatusText("Prescription scan complete!");
+      setStatusKey("statusScanComplete");
       setProgress(100);
 
       // Check if handwriting detected (confidence < 65%)
@@ -346,9 +349,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
       }
     } catch (err) {
       console.error("Tesseract scan error:", err);
-      setErrorMessage(
-        "Could not extract text from this prescription. Please verify image clarity or try AI Handwriting Scan."
-      );
+      setErrorState({ key: "errOcrFailed", raw: "" });
     } finally {
       if (worker) {
         await worker.terminate();
@@ -377,14 +378,14 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
    */
   async function runAIHandwritingOCR() {
     if (!originalImageRef.current && !originalImageUrl) {
-      setErrorMessage("Please upload a prescription image first.");
+      setErrorState({ key: "errUploadFirst", raw: "" });
       return;
     }
 
     setAiScanning(true);
-    setStatusText("Checking AI Vision handwriting engine...");
-    setErrorMessage("");
-    setAiNotice("");
+    setStatusKey("statusCheckingAi");
+    setErrorState({ key: "", raw: "" });
+    setAiNoticeKey("");
 
     let useLocalMultipass = false;
 
@@ -416,25 +417,25 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
           verifyCard(item.id, item.medicineName);
         });
 
-        setStatusText("Gemini Vision AI handwriting extraction complete!");
-        setAiNotice("Prescription transcribed using Gemini Vision AI with pharmacological normalization.");
+        setStatusKey("statusGeminiComplete");
+        setAiNoticeKey("aiNoticeGemini");
       } else {
         // When data.available === true and data.success === false:
         // Surface real error message and DO NOT trigger useLocalMultipass
-        setErrorMessage(data.message || "Gemini Vision API error transcribing prescription.");
-        setStatusText("Handwriting scan failed.");
+        setErrorState(data.message ? { key: "", raw: data.message } : { key: "errAiOcrFailed", raw: "" });
+        setStatusKey("statusHandwritingFailed");
       }
     } catch (err) {
       console.error("AI OCR network error:", err);
-      setErrorMessage(err.message || "Could not connect to AI handwriting service.");
-      setStatusText("Handwriting scan failed.");
+      setErrorState(err.message ? { key: "", raw: err.message } : { key: "errAiOcrConnect", raw: "" });
+      setStatusKey("statusHandwritingFailed");
     }
 
     // Zero-API-Key Local Multi-Pass Handwriting Engine (PSM 6 + PSM 11 + Softer Adaptive Threshold)
     if (useLocalMultipass) {
       let worker = null;
       try {
-        setStatusText("Running Pass 1/2: Sparse text block recognition (PSM 6)...");
+        setStatusKey("statusPass1");
         worker = await createWorker("eng");
 
         // Pass 1: PSM 6 on high-contrast binarized canvas
@@ -446,7 +447,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
         const text1 = ret1.data.text || "";
         const conf1 = Math.round(ret1.data.confidence || 0);
 
-        setStatusText("Running Pass 2/2: Cursive stroke recovery (PSM 11 + soft adaptive threshold)...");
+        setStatusKey("statusPass2");
 
         // Pass 2: PSM 11 on softer adaptive threshold canvas for thin cursive loops
         await worker.setParameters({
@@ -499,11 +500,11 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
         setExtractedRawText(text1 + "\n\n--- Pass 2 (Cursive Recovery) ---\n" + text2);
         setAiEnhanced("local_multipass");
         setConfidence(Math.max(conf1, conf2, 75));
-        setAiNotice("Multi-pass local handwriting profile active (PSM 6 + PSM 11 soft-stroke recovery). Matched against PMBJP catalog.");
-        setStatusText("Multi-pass handwriting scan complete!");
+        setAiNoticeKey("aiNoticeMultipass");
+        setStatusKey("statusMultipassComplete");
       } catch (localErr) {
         console.error("Local multi-pass OCR error:", localErr);
-        setErrorMessage("Could not transcribe prescription. Please adjust image clarity or edit manually.");
+        setErrorState({ key: "errMultipassFailed", raw: "" });
       } finally {
         if (worker) {
           await worker.terminate();
@@ -521,10 +522,11 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
     setBinarizedPreview("");
     setConfidence(null);
     setAiEnhanced(false);
-    setAiNotice("");
+    setAiNoticeKey("");
+    setStatusKey("");
     setExtractedRawText("");
     setMedicineCards([]);
-    setErrorMessage("");
+    setErrorState({ key: "", raw: "" });
     setIsCropping(false);
     setAppliedCrop(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -538,21 +540,25 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
       ? originalImageUrl
       : enhancedPreview || originalImageUrl;
 
+  const statusText = statusKey ? t[statusKey] : "";
+  const aiNotice = aiNoticeKey ? t[aiNoticeKey] : "";
+  const errorMessage = errorState.key ? t[errorState.key] : errorState.raw;
+
   return (
     <div className="prescription-layout">
       {/* Upload and OCR execution panel */}
       <section className="upload-panel">
         <div className="progress-steps">
           <span className={file ? "progress-active" : ""}>
-            <b>1</b> Upload
+            <b>1</b> {t.stepUpload}
           </span>
           <i />
           <span className={scanning || aiScanning || confidence !== null ? "progress-active" : ""}>
-            <b>2</b> JanSync-Vision OCR
+            <b>2</b> {t.stepOcr}
           </span>
           <i />
           <span className={medicineCards.length > 0 ? "progress-active" : ""}>
-            <b>3</b> Review & Compare
+            <b>3</b> {t.stepReview}
           </span>
         </div>
 
@@ -576,10 +582,10 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
             }}
           >
             <UploadCloud size={46} />
-            <strong>Upload doctor's prescription</strong>
-            <span>Take a clear photograph or upload an image file</span>
-            <span className="choose-file">Select Image File</span>
-            <small>Supports JPG, PNG, and WebP (Auto-enhanced on upload)</small>
+            <strong>{t.dropzoneTitle}</strong>
+            <span>{t.dropzoneSubtitle}</span>
+            <span className="choose-file">{t.dropzoneButton}</span>
+            <small>{t.dropzoneHint}</small>
           </button>
         ) : (
           <div className="scanner-preview-card">
@@ -587,8 +593,8 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
             <div className="scanner-preview-header">
               <span className="scanner-file-badge">
                 <FileText size={16} />
-                {file?.name || "Prescription"}
-                {appliedCrop && <small className="crop-applied-tag">(Pinpointed Crop)</small>}
+                {file?.name || t.prescriptionDefaultName}
+                {appliedCrop && <small className="crop-applied-tag">{t.pinpointedCropTag}</small>}
               </span>
 
               <div className="scanner-header-actions">
@@ -598,25 +604,25 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                     type="button"
                     className={`view-toggle-btn ${activeView === "original" ? "view-toggle-active" : ""}`}
                     onClick={() => setActiveView("original")}
-                    title="View original unprocessed photo"
+                    title={t.viewOriginalTitle}
                   >
-                    Original
+                    {t.viewOriginal}
                   </button>
                   <button
                     type="button"
                     className={`view-toggle-btn ${activeView === "enhanced" ? "view-toggle-active" : ""}`}
                     onClick={() => setActiveView("enhanced")}
-                    title="View contrast-stretched & leveled scan"
+                    title={t.viewEnhancedTitle}
                   >
-                    Enhanced
+                    {t.viewEnhanced}
                   </button>
                   <button
                     type="button"
                     className={`view-toggle-btn ${activeView === "binarized" ? "view-toggle-active" : ""}`}
                     onClick={() => setActiveView("binarized")}
-                    title="View high-clarity black & white binarized scan"
+                    title={t.viewBinarizedTitle}
                   >
-                    Binarized
+                    {t.viewBinarized}
                   </button>
                 </div>
 
@@ -625,17 +631,17 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                   type="button"
                   className={`pinpoint-crop-toggle-btn ${isCropping ? "pinpoint-active" : ""}`}
                   onClick={() => setIsCropping(!isCropping)}
-                  title="Drag a selection box over just the medication list"
+                  title={t.pinpointTitle}
                 >
                   <Crop size={14} />
-                  {isCropping ? "Close Pinpoint" : "Pinpoint Region"}
+                  {isCropping ? t.closePinpoint : t.pinpointRegion}
                 </button>
 
                 <button
                   type="button"
                   className="icon-remove-btn"
                   onClick={clearState}
-                  aria-label="Remove image"
+                  aria-label={t.removeImageAria}
                 >
                   <X size={16} />
                 </button>
@@ -652,7 +658,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
             >
               <img
                 src={currentPreviewUrl}
-                alt="Prescription preview"
+                alt={t.previewAlt}
                 className="prescription-preview"
                 draggable={false}
               />
@@ -669,7 +675,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                       height: `${cropBox.height * 100}%`
                     }}
                   >
-                    <span className="crop-label">Drag over medicine list</span>
+                    <span className="crop-label">{t.cropOverlayLabel}</span>
                     <span className="crop-handle handle-nw" />
                     <span className="crop-handle handle-ne" />
                     <span className="crop-handle handle-sw" />
@@ -684,7 +690,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
               <div className="pinpoint-controls-bar">
                 <span className="pinpoint-hint">
                   <Info size={14} />
-                  Drag a box over your medicine rows to crop away clinic headers.
+                  {t.cropHint}
                 </span>
                 <div className="pinpoint-actions">
                   <button
@@ -693,7 +699,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                     onClick={applyCropSelection}
                   >
                     <Check size={14} />
-                    Apply Crop Pinpoint
+                    {t.applyCropBtn}
                   </button>
                   {appliedCrop && (
                     <button
@@ -702,7 +708,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                       onClick={resetCropSelection}
                     >
                       <RotateCcw size={14} />
-                      Reset to Full
+                      {t.resetToFullBtn}
                     </button>
                   )}
                   <button
@@ -710,7 +716,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                     className="secondary-button-sm"
                     onClick={() => setIsCropping(false)}
                   >
-                    Cancel
+                    {t.cancelBtn}
                   </button>
                 </div>
               </div>
@@ -727,12 +733,12 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                 {scanning ? (
                   <>
                     <RefreshCw size={17} className="spin-icon" />
-                    Scanning Document...
+                    {t.scanningDocBtn}
                   </>
                 ) : (
                   <>
                     <FileText size={17} />
-                    Run JanSync-Vision OCR Scan
+                    {t.runOcrBtn}
                   </>
                 )}
               </button>
@@ -742,17 +748,17 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                 className="secondary-button ai-handwriting-button"
                 disabled={scanning || aiScanning}
                 onClick={runAIHandwritingOCR}
-                title="Use Gemini Vision AI to recognize doctor's handwriting"
+                title={t.enhanceHandwritingTitle}
               >
                 {aiScanning ? (
                   <>
                     <RefreshCw size={17} className="spin-icon" />
-                    Analyzing Handwriting...
+                    {t.analyzingHandwritingBtn}
                   </>
                 ) : (
                   <>
                     <Sparkles size={17} className="sparkle-gold" />
-                    Enhance Handwriting Scan (AI)
+                    {t.enhanceHandwritingBtn}
                   </>
                 )}
               </button>
@@ -764,13 +770,13 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
         {(scanning || aiScanning) && (
           <div className="ocr-progress-box">
             <CapsuleLoader
-              label={aiScanning ? "Analyzing handwriting with AI..." : "Analyzing prescription..."}
-              sublabel={statusText || "Detecting medicines and dosage schedules"}
+              label={aiScanning ? t.loaderAnalyzingHandwriting : t.loaderAnalyzingPrescription}
+              sublabel={statusText || t.loaderDetectingSublabel}
               size="sm"
             />
             <div className="ocr-progress-status">
               <span>{statusText}</span>
-              <strong>{scanning ? `${progress}%` : "AI Processing"}</strong>
+              <strong>{scanning ? `${progress}%` : t.aiProcessingLabel}</strong>
             </div>
             <div className="progress-bar-track">
               <div
@@ -805,30 +811,30 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                 <div>
                   <strong>
                     {aiEnhanced === "gemini"
-                      ? "AI Vision Handwriting Recognition Active"
+                      ? t.confGeminiTitle
                       : aiEnhanced === "local_multipass"
-                      ? "Multi-Pass Handwriting Mode Active"
-                      : `OCR Quality Confidence: ${confidence}%`}
+                      ? t.confMultipassTitle
+                      : format(t.confOcrQuality, { confidence })}
                   </strong>
                   <small>
                     {aiEnhanced === "gemini"
-                      ? "Medicines extracted using Gemini Vision AI with pharmacological normalization."
+                      ? t.confGeminiDesc
                       : aiEnhanced === "local_multipass"
-                      ? "Multi-pass local handwriting profile (PSM 6 + PSM 11) with cursive stroke recovery."
+                      ? t.confMultipassDesc
                       : confidence >= 70
-                      ? "High clarity printed scan. Confirm entries before searching."
-                      : "Moderate clarity. Review and adjust any letters below or try AI Handwriting Scan."}
+                      ? t.confHighClarityDesc
+                      : t.confModerateClarityDesc}
                   </small>
                 </div>
               </div>
               {aiEnhanced === "gemini" && (
                 <span className="ai-status-chip">
-                  <Sparkles size={13} /> Gemini Vision
+                  <Sparkles size={13} /> {t.chipGeminiVision}
                 </span>
               )}
               {aiEnhanced === "local_multipass" && (
                 <span className="ai-status-chip local-multipass-chip">
-                  <Sliders size={13} /> Multi-Pass PSM 6/11
+                  <Sliders size={13} /> {t.chipMultipass}
                 </span>
               )}
             </div>
@@ -837,8 +843,8 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
             {!aiEnhanced && confidence < 65 && (
               <div className="handwriting-suggest-box">
                 <div>
-                  <strong>Doctor's handwriting detected</strong>
-                  <small>Standard OCR may misread cursive script. Enhance with multimodal AI:</small>
+                  <strong>{t.handwritingDetectedTitle}</strong>
+                  <small>{t.handwritingDetectedDesc}</small>
                 </div>
                 <button
                   type="button"
@@ -847,7 +853,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                   disabled={aiScanning}
                 >
                   <Sparkles size={14} />
-                  Enhance Handwriting Scan (AI)
+                  {t.enhanceHandwritingBtn}
                 </button>
               </div>
             )}
@@ -856,8 +862,8 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
             <div className="extracted-medicines-section">
               <div className="section-header-row">
                 <div>
-                  <h3>Detected Prescription Items ({medicineCards.length})</h3>
-                  <small>Review, edit spelling, or click suggestions to match PMBJP catalog:</small>
+                  <h3>{format(t.detectedItemsTitle, { count: medicineCards.length })}</h3>
+                  <small>{t.detectedItemsHint}</small>
                 </div>
                 <button
                   type="button"
@@ -865,19 +871,19 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                   onClick={handleAddManualCard}
                 >
                   <Plus size={14} />
-                  Add Medicine
+                  {t.addMedicineBtn}
                 </button>
               </div>
 
               {medicineCards.length === 0 ? (
                 <div className="empty-cards-notice">
-                  <p>No clean medicines detected from this scan.</p>
+                  <p>{t.noCleanMedicines}</p>
                   <button
                     type="button"
                     className="secondary-button-sm"
                     onClick={handleAddManualCard}
                   >
-                    <Plus size={14} /> Add Medicine Manually
+                    <Plus size={14} /> {t.addMedicineManuallyBtn}
                   </button>
                 </div>
               ) : (
@@ -893,10 +899,10 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                             className="medicine-name-field"
                             value={card.medicineName}
                             onChange={(e) => handleCardNameChange(card.id, e.target.value)}
-                            placeholder="Enter medicine name (e.g. Pantocid 40)"
+                            placeholder={t.cardMedicinePlaceholder}
                           />
                           {card.schedule && (
-                            <span className="card-schedule-badge" title="Dosage schedule">
+                            <span className="card-schedule-badge" title={t.cardScheduleTitle}>
                               {card.schedule}
                             </span>
                           )}
@@ -905,7 +911,8 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                         <button
                           type="button"
                           className="card-delete-btn"
-                          title="Remove item"
+                          title={t.removeItemTitle}
+                          aria-label={t.removeItemTitle}
                           onClick={() => handleRemoveCard(card.id)}
                         >
                           <Trash2 size={16} />
@@ -917,23 +924,23 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                         <div className="card-status-area">
                           {card.verification?.loading ? (
                             <span className="status-badge-loading">
-                              <RefreshCw size={12} className="spin-icon" /> Checking PMBJP catalog...
+                              <RefreshCw size={12} className="spin-icon" /> {t.checkingCatalog}
                             </span>
                           ) : card.verification?.matched ? (
                             card.verification?.hasGenericAlternative ? (
                               <span className="status-badge-generic-ready">
                                 <Sparkles size={13} />
-                                PMBJP Match Ready (Save up to 80%)
+                                {t.pmBjpMatchReady}
                               </span>
                             ) : (
                               <span className="status-badge-matched">
                                 <CheckCircle2 size={13} />
-                                Catalog Match Ready
+                                {t.catalogMatchReady}
                               </span>
                             )
                           ) : card.verification?.suggestions?.length > 0 ? (
                             <div className="chips-wrapper">
-                              <span className="did-you-mean-label">Did you mean?</span>
+                              <span className="did-you-mean-label">{t.didYouMean}</span>
                               {card.verification.suggestions.map((suggestion, sIdx) => {
                                 const labelText =
                                   typeof suggestion === "object" && suggestion !== null
@@ -945,7 +952,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                                     type="button"
                                     className="suggestion-chip-btn"
                                     onClick={() => handleApplySuggestion(card.id, labelText)}
-                                    title={`Replace with ${labelText}`}
+                                    title={format(t.replaceWithTitle, { label: labelText })}
                                   >
                                     {labelText}
                                   </button>
@@ -954,7 +961,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                             </div>
                           ) : (
                             <span className="status-badge-unverified">
-                              <AlertCircle size={13} /> Unverified in catalog
+                              <AlertCircle size={13} /> {t.unverifiedInCatalog}
                             </span>
                           )}
                         </div>
@@ -966,7 +973,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                           disabled={!card.medicineName.trim()}
                         >
                           <Search size={13} />
-                          Search PMBJP
+                          {t.searchPmbjpBtn}
                           <ArrowRight size={13} />
                         </button>
                       </div>
@@ -983,7 +990,7 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
                 className="text-toggle-btn"
                 onClick={() => setShowRawText(!showRawText)}
               >
-                {showRawText ? "Hide Full OCR Transcript" : "View Full OCR Transcript"}
+                {showRawText ? t.hideOcrTranscript : t.viewOcrTranscript}
               </button>
 
               {showRawText && (
@@ -1005,34 +1012,33 @@ export default function PrescriptionScanner({ onSelectMedicine, onScannedItemsCh
       {/* Clinical & Privacy Safety Guardrails */}
       <aside className="privacy-card">
         <ShieldAlert size={30} className="safety-accent-icon" />
-        <h2>Clinical Verification Guardrail</h2>
+        <h2>{t.guardrailTitle}</h2>
         <p>
-          Handwritten prescriptions vary greatly in legibility. JanSync-Vision
-          provides <strong>client-side optical character recognition</strong> and
-          multimodal AI transcription to assist you, but it <strong>never automatically
-          substitutes or orders medication</strong>.
+          {t.guardrailBodyPrefix}
+          <strong>{t.guardrailBodyStrong1}</strong>
+          {t.guardrailBodyMid}
+          <strong>{t.guardrailBodyStrong2}</strong>
+          {t.guardrailBodySuffix}
         </p>
 
         <div className="prescription-rules-list">
           <div>
             <CheckCircle2 size={16} />
-            <span>Always confirm active salt names and strengths match your doctor's written note.</span>
+            <span>{t.guardrailRule1}</span>
           </div>
           <div>
             <CheckCircle2 size={16} />
-            <span>All medicine cards above are fully editable to correct any misread letters.</span>
+            <span>{t.guardrailRule2}</span>
           </div>
           <div>
             <CheckCircle2 size={16} />
-            <span>Images are processed securely and never sold or shared.</span>
+            <span>{t.guardrailRule3}</span>
           </div>
         </div>
 
         <div className="privacy-note">
           <AlertTriangle size={16} />
-          <strong>Doctor Consultation Guardrail:</strong> As per MCA project scope,
-          this tool assists in identifying potential generic equivalents only.
-          Always consult your physician or registered pharmacist before modifying treatments.
+          <strong>{t.doctorGuardrailLabel}</strong> {t.doctorGuardrailBody}
         </div>
       </aside>
     </div>

@@ -1,18 +1,22 @@
 import React from "react";
 import "./CapsuleLoader.css";
+import { useLanguage } from "../context/LanguageContext";
 
 /**
  * CapsuleLoader - Reusable animated two-tone red & white medicine capsule loader.
  *
- * @param {string} [label="Searching the medicine database..."] - Primary loader text
+ * @param {string} [label] - Primary loader text (defaults to localized searching text)
  * @param {string} [sublabel] - Optional subtle secondary status line
  * @param {"sm"|"md"|"lg"} [size="md"] - Visual size scale
  */
 export default function CapsuleLoader({
-  label = "Searching the medicine database...",
+  label,
   sublabel,
   size = "md"
 }) {
+  const { t } = useLanguage();
+  const displayLabel = label ?? t.loaderSearchingLabel;
+
   return (
     <div className={`capsule-loader-container capsule-loader--${size}`} role="status" aria-live="polite">
       <div className="capsule-svg-wrapper">
@@ -94,7 +98,7 @@ export default function CapsuleLoader({
         </svg>
       </div>
 
-      {label && <p className="capsule-loader-label">{label}</p>}
+      {displayLabel && <p className="capsule-loader-label">{displayLabel}</p>}
       {sublabel && <p className="capsule-loader-sublabel">{sublabel}</p>}
     </div>
   );

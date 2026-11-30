@@ -72,7 +72,7 @@ button:focus-visible,input:focus-visible {
   border-bottom:1px solid var(--border);
   position:sticky;
   top:0;
-  z-index:20
+  z-index:120
 }
 .header-inner {
   max-width:1440px;
@@ -148,13 +148,27 @@ button:focus-visible,input:focus-visible {
   gap:10px
 }
 .language-wrap {
-  position:relative
+  position:relative;
+  z-index:130
 }
-.language-button,
 .language-button {
-  padding:10px 12px;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:9px 12px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--surface);
+  color:var(--ink);
   font-size:12px;
-  white-space:nowrap
+  font-weight:600;
+  white-space:nowrap;
+  transition:background .15s,border-color .15s
+}
+.language-button:hover,
+.language-button[aria-expanded="true"] {
+  background:var(--surface-soft);
+  border-color:var(--brown)
 }
 
 
@@ -162,13 +176,14 @@ button:focus-visible,input:focus-visible {
   position:absolute;
   right:0;
   top:calc(100% + 8px);
-  min-width:130px;
+  min-width:148px;
   background:var(--surface);
   border:1px solid var(--border);
   border-radius:12px;
   padding:5px;
   box-shadow:var(--shadow);
-  z-index:50
+  z-index:200;
+  pointer-events:auto
 }
 .language-menu button {
   width:100%;
@@ -177,10 +192,16 @@ button:focus-visible,input:focus-visible {
   border:0;
   border-radius:8px;
   color:var(--ink);
-  background:transparent
+  background:transparent;
+  font-size:13px
 }
 .language-menu button:hover {
   background:var(--surface-soft)
+}
+.language-menu button.active-lang {
+  background:var(--brown-soft);
+  color:var(--brown);
+  font-weight:700
 }
 .login-button,.primary-button {
   border:0;
@@ -221,12 +242,12 @@ button:focus-visible,input:focus-visible {
   align-items:center;
   background:linear-gradient(115deg,var(--surface-soft),var(--surface-muted));
   position:relative;
-  z-index:40;
+  z-index:10;
   overflow:visible;
 }
 .hero-copy {
   position:relative;
-  z-index:40;
+  z-index:10;
   max-width:720px;
   padding-left:18px
 }
@@ -1549,7 +1570,8 @@ button.search-inline-clear-btn:focus-visible {
     border-radius:14px;
     box-shadow:var(--shadow);
     flex-direction:column;
-    align-items:stretch
+    align-items:stretch;
+    z-index:150
   }
   .desktop-nav.nav-open {
     display:flex
@@ -1710,7 +1732,9 @@ button.search-inline-clear-btn:focus-visible {
     height:34px
   }
   .language-button {
-    display:none
+    display:inline-flex;
+    padding:8px;
+    gap:4px
   }
   
   .login-button {
@@ -1894,7 +1918,7 @@ button.search-inline-clear-btn:focus-visible {
   padding-top: 42px;
   padding-bottom: 38px;
   position: relative;
-  z-index: 40;
+  z-index: 10;
   overflow: visible;
 }
 .hero-visual {
@@ -4053,6 +4077,9 @@ button.search-inline-clear-btn:focus-visible {
 }
 
 .kendra-map-container {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
   flex: 1.4;
   min-height: 520px;
   border: 1px solid #d4d9de;
