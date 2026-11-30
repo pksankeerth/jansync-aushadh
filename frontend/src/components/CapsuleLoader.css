@@ -1,0 +1,188 @@
+/* =========================================================
+   CapsuleLoader - Animated Two-Tone Medicine Capsule Loader
+   ========================================================= */
+
+.capsule-loader-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  width: 100%;
+  text-align: center;
+}
+
+.capsule-svg-wrapper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+/* Sizing scales */
+.capsule-loader--sm .capsule-svg {
+  width: 64px;
+  height: 32px;
+}
+.capsule-loader--sm .capsule-loader-label {
+  font-size: 13px;
+}
+.capsule-loader--sm .capsule-loader-sublabel {
+  font-size: 11.5px;
+}
+
+.capsule-loader--md .capsule-svg {
+  width: 96px;
+  height: 48px;
+}
+.capsule-loader--md .capsule-loader-label {
+  font-size: 15px;
+}
+.capsule-loader--md .capsule-loader-sublabel {
+  font-size: 12.5px;
+}
+
+.capsule-loader--lg .capsule-svg {
+  width: 124px;
+  height: 62px;
+}
+.capsule-loader--lg .capsule-loader-label {
+  font-size: 17px;
+}
+.capsule-loader--lg .capsule-loader-sublabel {
+  font-size: 13.5px;
+}
+
+.capsule-loader-label {
+  margin: 0;
+  color: #2b231d;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.capsule-loader-sublabel {
+  margin: 4px 0 0;
+  color: #796e65;
+  font-weight: 500;
+}
+
+/* Animations - 1.4s infinite ease-in-out cycle */
+.capsule-body {
+  transform-origin: 60px 30px;
+  animation: capsuleTilt 1.4s ease-in-out infinite;
+}
+
+.capsule-left {
+  animation: capsulePullLeft 1.4s ease-in-out infinite;
+}
+
+.capsule-right {
+  animation: capsulePullRight 1.4s ease-in-out infinite;
+}
+
+/* 3 Medicinal Granules */
+.granule {
+  opacity: 0;
+  transform-origin: 60px 30px;
+}
+
+.granule-1 {
+  animation: granuleFloat1 1.4s ease-in-out infinite;
+}
+
+.granule-2 {
+  animation: granuleFloat2 1.4s ease-in-out infinite;
+}
+
+.granule-3 {
+  animation: granuleFloat3 1.4s ease-in-out infinite;
+}
+
+@keyframes capsuleTilt {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-6deg);
+  }
+  70% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes capsulePullLeft {
+  0%, 15%, 85%, 100% {
+    transform: translateX(0);
+  }
+  42%, 62% {
+    transform: translateX(-10px);
+  }
+}
+
+@keyframes capsulePullRight {
+  0%, 15%, 85%, 100% {
+    transform: translateX(0);
+  }
+  42%, 62% {
+    transform: translateX(10px);
+  }
+}
+
+@keyframes granuleFloat1 {
+  0%, 20%, 82%, 100% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3);
+  }
+  45%, 60% {
+    opacity: 0.95;
+    transform: translate(-5px, -6px) scale(1);
+  }
+}
+
+@keyframes granuleFloat2 {
+  0%, 22%, 80%, 100% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3);
+  }
+  45%, 60% {
+    opacity: 0.9;
+    transform: translate(1px, 6px) scale(1);
+  }
+}
+
+@keyframes granuleFloat3 {
+  0%, 24%, 78%, 100% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3);
+  }
+  45%, 60% {
+    opacity: 0.85;
+    transform: translate(6px, -4px) scale(1);
+  }
+}
+
+/* Reduced Motion Fallback */
+@media (prefers-reduced-motion: reduce) {
+  .capsule-body,
+  .capsule-left,
+  .capsule-right,
+  .granule-1,
+  .granule-2,
+  .granule-3 {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .capsule-svg-wrapper {
+    animation: gentlePulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes gentlePulse {
+    0%, 100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.55;
+    }
+  }
+}

@@ -1,0 +1,22 @@
+# Dependencies & build output
+node_modules/
+dist/
+build/
+
+# Environment secrets (NEVER commit these)
+.env
+server/.env
+client/.env
+*.env.local
+
+# Python cache (for parsePmbiPdf.py)
+__pycache__/
+*.pyc
+
+# Raw datasets if they are large (GitHub blocks files > 100 MB)
+*.csv
+*.pdf
+
+# OS & editor files
+.DS_Store
+Thumbs.db   
